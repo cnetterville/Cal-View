@@ -321,6 +321,19 @@ struct EventCard: View {
                     .foregroundColor(.white)
                     .lineLimit(2)
                 
+                // Time zone indicator if different from current
+                if !event.isAllDay, let eventTimeZone = event.timeZone, eventTimeZone != TimeZone.current {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 10))
+                        Text("\(eventTimeZone.abbreviation() ?? eventTimeZone.identifier)")
+                            .font(.system(size: 11, weight: .medium))
+                        Text("• Local: \(timeInCurrentTimeZone)")
+                            .font(.system(size: 11))
+                    }
+                    .foregroundColor(.green)
+                }
+                
                 if let location = event.location, !location.isEmpty {
                     HStack(spacing: 4) {
                         Image(systemName: "location.fill")
@@ -352,6 +365,13 @@ struct EventCard: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
         )
+    }
+    
+    private var timeInCurrentTimeZone: String {
+        let formatter = DateFormatter()
+        formatter.timeZone = TimeZone.current
+        formatter.timeStyle = .short
+        return formatter.string(from: event.startDate)
     }
     
     private var timeString: String {

@@ -13,58 +13,91 @@ import MapKit
 struct EventDetailView: View {
     let event: EKEvent
     @Binding var isPresented: Bool
+    @ObservedObject var viewModel: CalendarViewModel
+    
+    @State private var showEditView = false
+    @State private var showDeleteConfirmation = false
+    
+    private let eventStore = EKEventStore()
     
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Header with back button
-                    headerView
-                    
-                    // Event title and calendar
-                    titleSection
-                    
-                    Divider()
-                        .background(Color.white.opacity(0.2))
-                    
-                    // Time information
-                    timeSection
-                    
-                    // Location (if present)
-                    if let location = event.location, !location.isEmpty {
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-                        locationSection(location: location)
+        Group {
+            if showEditView {
+                EditEventView(
+                    viewModel: viewModel,
+                    isPresented: $showEditView,
+                    event: event
+                )
+                .onDisappear {
+                    // When edit view closes, also close detail view
+                    if !showEditView {
+                        isPresented = false
                     }
-                    
-                    // URL (if present)
-                    if let url = event.url {
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-                        urlSection(url: url)
-                    }
-                    
-                    // Notes (if present)
-                    if let notes = event.notes, !notes.isEmpty {
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-                        notesSection(notes: notes)
-                    }
-                    
-                    // Attendees (if present)
-                    if let attendees = event.attendees, !attendees.isEmpty {
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-                        attendeesSection(attendees: attendees)
-                    }
-                    
-                    Spacer()
                 }
-                .padding(20)
+            } else {
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(spacing: 20) {
+                            // Header with back button
+                            headerView
+                            
+                            // Event title and calendar
+                            titleSection
+                            
+                            Divider()
+                                .background(Color.white.opacity(0.2))
+                            
+                            // Time information
+                            timeSection
+                            
+                            // Location (if present)
+                            if let location = event.location, !location.isEmpty {
+                                Divider()
+                                    .background(Color.white.opacity(0.2))
+                                locationSection(location: location)
+                            }
+                            
+                            // URL (if present)
+                            if let url = event.url {
+                                Divider()
+                                    .background(Color.white.opacity(0.2))
+                                urlSection(url: url)
+                            }
+                            
+                            // Notes (if present)
+                            if let notes = event.notes, !notes.isEmpty {
+                                Divider()
+                                    .background(Color.white.opacity(0.2))
+                                notesSection(notes: notes)
+                            }
+                            
+                            // Attendees (if present)
+                            if let attendees = event.attendees, !attendees.isEmpty {
+                                Divider()
+                                    .background(Color.white.opacity(0.2))
+                                attendeesSection(attendees: attendees)
+                            }
+                            
+                            Spacer()
+                        }
+                        .padding(20)
+                    }
+                    
+                    // Action buttons at bottom
+                    actionButtons
+                }
+                .frame(width: 400, height: 500)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
+                .alert("Delete Event", isPresented: $showDeleteConfirmation) {
+                    Button("Cancel", role: .cancel) { }
+                    Button("Delete", role: .destructive) {
+                        deleteEvent()
+                    }
+                } message: {
+                    Text("Are you sure you want to delete \"\(event.title ?? "this event")\"? This action cannot be undone.")
+                }
             }
         }
-        .frame(width: 400, height: 500)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
     }
     
     private var headerView: some View {
@@ -131,6 +164,24 @@ struct EventDetailView: View {
                         Text(dateString)
                             .font(.system(size: 14))
                             .foregroundColor(.gray)
+                        
+                        // Show time zone if different from current
+                        if let eventTimeZone = event.timeZone, eventTimeZone != TimeZone.current {
+                            HStack(spacing: 4) {
+                                Image(systemName: "globe")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.green)
+                                Text("\(eventTimeZone.abbreviation() ?? eventTimeZone.identifier)")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.green)
+                                
+                                // Show time in current time zone
+                                Text("(Local: \(timeInCurrentTimeZone))")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.gray)
+                            }
+                            .padding(.top, 2)
+                        }
                     }
                 }
             }
@@ -255,6 +306,67 @@ struct EventDetailView: View {
     
     // MARK: - Helper Functions
     
+    private var actionButtons: some View {
+        HStack(spacing: 12) {
+            Button(action: { showDeleteConfirmation = true }) {
+                HStack(spacing: 6) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13))
+                    Text("Delete")
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .foregroundColor(.red)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.red.opacity(0.1))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.red.opacity(0.3), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            
+            Button(action: { showEditView = true }) {
+                HStack(spacing: 6) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 13))
+                    Text("Edit")
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.blue)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .background(Color.black.opacity(0.3))
+    }
+    
+    private var timeInCurrentTimeZone: String {
+        let formatter = DateFormatter()
+        formatter.timeZone = TimeZone.current
+        formatter.timeStyle = .short
+        return formatter.string(from: event.startDate)
+    }
+    
+    private func deleteEvent() {
+        do {
+            try eventStore.remove(event, span: .thisEvent)
+            viewModel.refreshEvents()
+            isPresented = false
+        } catch {
+            print("Failed to delete event: \(error)")
+        }
+    }
+    
     private var calendarColor: Color {
         if let cgColor = event.calendar?.cgColor {
             return Color(cgColor: cgColor)
@@ -312,6 +424,7 @@ struct EventDetailView: View {
 #Preview {
     EventDetailView(
         event: EKEvent(),
-        isPresented: .constant(true)
+        isPresented: .constant(true),
+        viewModel: CalendarViewModel()
     )
 }

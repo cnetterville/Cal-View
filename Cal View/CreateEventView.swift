@@ -20,6 +20,7 @@ struct CreateEventView: View {
     @State private var location: String = ""
     @State private var notes: String = ""
     @State private var selectedCalendar: EKCalendar?
+    @State private var selectedTimeZone: TimeZone = TimeZone.current
     @State private var showError: Bool = false
     @State private var errorMessage: String = ""
     
@@ -43,6 +44,14 @@ struct CreateEventView: View {
                     
                     Divider()
                         .background(Color.white.opacity(0.2))
+                    
+                    // Time Zone Selection
+                    if !isAllDay {
+                        timeZoneSection
+                        
+                        Divider()
+                            .background(Color.white.opacity(0.2))
+                    }
                     
                     // Calendar Selection
                     calendarSection
@@ -150,6 +159,12 @@ struct CreateEventView: View {
                         .datePickerStyle(.compact)
                         .labelsHidden()
                         .padding(.leading, 32)
+                        .onChange(of: startDate) { oldValue, newValue in
+                            // Ensure end date is after start date
+                            if endDate <= newValue {
+                                endDate = newValue.addingTimeInterval(3600)
+                            }
+                        }
                     
                     DatePicker("Ends", selection: $endDate, in: startDate...)
                         .datePickerStyle(.compact)
@@ -161,6 +176,82 @@ struct CreateEventView: View {
                     .datePickerStyle(.compact)
                     .labelsHidden()
                     .padding(.leading, 32)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    
+    private var timeZoneSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "globe")
+                    .font(.system(size: 14))
+                    .foregroundColor(.green)
+                    .frame(width: 24)
+                
+                Text("Time Zone")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+            
+            Menu {
+                // Current location
+                Button(action: { selectedTimeZone = TimeZone.current }) {
+                    HStack {
+                        Text("Current Location (\(TimeZone.current.abbreviation() ?? ""))")
+                        if selectedTimeZone == TimeZone.current {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+                
+                Divider()
+                
+                // Common time zones
+                ForEach(commonTimeZones, id: \.identifier) { tz in
+                    Button(action: { selectedTimeZone = tz }) {
+                        HStack {
+                            Text(timeZoneDisplayName(tz))
+                            if selectedTimeZone.identifier == tz.identifier {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack {
+                    Text(timeZoneDisplayName(selectedTimeZone))
+                        .font(.system(size: 14))
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10))
+                        .foregroundColor(.gray)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.white.opacity(0.05))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 32)
+            
+            // Show time in selected time zone
+            if selectedTimeZone != TimeZone.current {
+                HStack(spacing: 4) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 11))
+                        .foregroundColor(.blue)
+                    Text("Event time in \(selectedTimeZone.abbreviation() ?? ""): \(formatTimeInTimeZone(startDate, selectedTimeZone))")
+                        .font(.system(size: 12))
+                        .foregroundColor(.gray)
+                }
+                .padding(.leading, 32)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -308,6 +399,7 @@ struct CreateEventView: View {
         event.title = title
         event.calendar = calendar
         event.isAllDay = isAllDay
+        event.timeZone = selectedTimeZone
         
         if isAllDay {
             // For all-day events, use start of day
@@ -339,6 +431,44 @@ struct CreateEventView: View {
             errorMessage = "Failed to create event: \(error.localizedDescription)"
             showError = true
         }
+    }
+    
+    // MARK: - Time Zone Helpers
+    
+    private var commonTimeZones: [TimeZone] {
+        let identifiers = [
+            "America/Los_Angeles",  // PT
+            "America/Denver",       // MT
+            "America/Chicago",      // CT
+            "America/New_York",     // ET
+            "Europe/London",        // GMT
+            "Europe/Paris",         // CET
+            "Asia/Tokyo",           // JST
+            "Asia/Shanghai",        // CST
+            "Australia/Sydney"      // AEST
+        ]
+        return identifiers.compactMap { TimeZone(identifier: $0) }
+    }
+    
+    private func timeZoneDisplayName(_ timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "zzz"
+        let abbreviation = formatter.string(from: Date())
+        
+        // Get offset
+        let offset = timeZone.secondsFromGMT() / 3600
+        let offsetString = String(format: "GMT%+d", offset)
+        
+        return "\(timeZone.identifier.replacingOccurrences(of: "_", with: " ")) (\(abbreviation), \(offsetString))"
+    }
+    
+    private func formatTimeInTimeZone(_ date: Date, _ timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.timeStyle = .short
+        formatter.dateStyle = .short
+        return formatter.string(from: date)
     }
 }
 

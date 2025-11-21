@@ -25,7 +25,8 @@ struct ContentView: View {
             } else if showEventDetail, let event = viewModel.selectedEvent {
                 EventDetailView(
                     event: event,
-                    isPresented: $showEventDetail
+                    isPresented: $showEventDetail,
+                    viewModel: viewModel
                 )
             } else if showCalendarSelection {
                 CalendarSelectionView(
