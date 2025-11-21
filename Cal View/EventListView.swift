@@ -6,10 +6,14 @@
 //
 
 import SwiftUI
+import AppKit
 internal import EventKit
 
 struct EventListView: View {
     @ObservedObject var viewModel: CalendarViewModel
+    @Binding var showCalendarSelection: Bool
+    @Binding var showEventDetail: Bool
+    @Binding var showCreateEvent: Bool
     private let calendar = Calendar.current
     
     var body: some View {
@@ -20,6 +24,9 @@ struct EventListView: View {
             Divider()
                 .background(Color.white.opacity(0.2))
             
+            // Calendar filter button
+            calendarFilterButton
+            
             // Events list
             ScrollView {
                 if todaysEvents.isEmpty {
@@ -28,6 +35,10 @@ struct EventListView: View {
                     LazyVStack(spacing: 12) {
                         ForEach(todaysEvents, id: \.eventIdentifier) { event in
                             EventCard(event: event)
+                                .onTapGesture {
+                                    viewModel.selectedEvent = event
+                                    showEventDetail = true
+                                }
                         }
                     }
                     .padding(16)
@@ -41,17 +52,166 @@ struct EventListView: View {
     }
     
     private var headerView: some View {
-        VStack(spacing: 4) {
-            Text(selectedDateString)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(.white)
+        VStack(spacing: 0) {
+            // Top buttons: Create new event and Quit
+            HStack {
+                Button(action: { showCreateEvent = true }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("New")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.blue)
+                    )
+                }
+                .buttonStyle(.plain)
+                
+                Spacer()
+                
+                Button(action: {
+                    NSApplication.shared.terminate(nil)
+                }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "power")
+                            .font(.system(size: 11, weight: .medium))
+                        Text("Quit")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundColor(.white.opacity(0.6))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.white.opacity(0.05))
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
             
-            Text("\(todaysEvents.count) \(todaysEvents.count == 1 ? "event" : "events")")
-                .font(.system(size: 14, weight: .regular))
-                .foregroundColor(.gray)
+            // Next upcoming event banner (if exists)
+            if let nextEvent = viewModel.nextUpcomingEvent {
+                nextEventBanner(event: nextEvent)
+            }
+            
+            // Date info
+            VStack(spacing: 4) {
+                Text(selectedDateString)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(.white)
+                
+                Text("\(todaysEvents.count) \(todaysEvents.count == 1 ? "event" : "events")")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundColor(.gray)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 12)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
+    }
+    
+    private func nextEventBanner(event: EKEvent) -> some View {
+        Button(action: {
+            viewModel.selectedEvent = event
+            showEventDetail = true
+        }) {
+            HStack(spacing: 6) {
+                // Calendar color indicator
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Color(cgColor: event.calendar?.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
+                    .frame(width: 2.5)
+                
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("NEXT EVENT")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundColor(.gray)
+                    
+                    Text(event.title ?? "Untitled")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    
+                    Text(timeUntilString(for: event.startDate))
+                        .font(.system(size: 10))
+                        .foregroundColor(.blue)
+                }
+                
+                Spacer()
+                
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(.gray)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color.blue.opacity(0.1))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(Color.blue.opacity(0.3), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+    
+    private var calendarFilterButton: some View {
+        Button(action: { showCalendarSelection = true }) {
+            HStack(spacing: 12) {
+                // Calendar color dots
+                HStack(spacing: 6) {
+                    ForEach(Array(viewModel.availableCalendars.prefix(3)), id: \.calendarIdentifier) { calendar in
+                        if viewModel.selectedCalendarIdentifiers.contains(calendar.calendarIdentifier) {
+                            Circle()
+                                .fill(Color(cgColor: calendar.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
+                                .frame(width: 10, height: 10)
+                        }
+                    }
+                    
+                    if viewModel.selectedCalendarIdentifiers.count > 3 {
+                        Text("+\(viewModel.selectedCalendarIdentifiers.count - 3)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.gray)
+                    }
+                }
+                
+                // Calendar count text
+                Text("\(viewModel.selectedCalendarIdentifiers.count) Calendar\(viewModel.selectedCalendarIdentifiers.count == 1 ? "" : "s")")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.white)
+                
+                Spacer()
+                
+                // Chevron
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.gray)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.white.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
     }
     
     private var emptyStateView: some View {
@@ -82,6 +242,32 @@ struct EventListView: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "EEEE, MMMM d"
         return formatter.string(from: viewModel.selectedDate)
+    }
+    
+    private func timeUntilString(for date: Date) -> String {
+        let now = Date()
+        let timeInterval = date.timeIntervalSince(now)
+        
+        if timeInterval < 0 {
+            return "Now"
+        }
+        
+        let hours = Int(timeInterval) / 3600
+        let minutes = (Int(timeInterval) % 3600) / 60
+        
+        if hours == 0 && minutes < 1 {
+            return "Starting now"
+        } else if hours == 0 {
+            return "in \(minutes)m"
+        } else if hours < 24 {
+            if minutes == 0 {
+                return "in \(hours)h"
+            }
+            return "in \(hours)h \(minutes)m"
+        } else {
+            let days = hours / 24
+            return "in \(days) day\(days == 1 ? "" : "s")"
+        }
     }
 }
 
@@ -183,7 +369,12 @@ struct EventCard: View {
 }
 
 #Preview {
-    EventListView(viewModel: CalendarViewModel())
-        .frame(width: 340, height: 500)
-        .background(Color.black)
+    EventListView(
+        viewModel: CalendarViewModel(),
+        showCalendarSelection: .constant(false),
+        showEventDetail: .constant(false),
+        showCreateEvent: .constant(false)
+    )
+    .frame(width: 340, height: 500)
+    .background(Color.black)
 }

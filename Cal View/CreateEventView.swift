@@ -1,0 +1,350 @@
+//
+//  CreateEventView.swift
+//  Cal View
+//
+//  Created by Curtis Netterville on 11/20/25.
+//
+
+import SwiftUI
+import AppKit
+internal import EventKit
+
+struct CreateEventView: View {
+    @ObservedObject var viewModel: CalendarViewModel
+    @Binding var isPresented: Bool
+    
+    @State private var title: String = ""
+    @State private var startDate: Date = Date()
+    @State private var endDate: Date = Date().addingTimeInterval(3600) // 1 hour later
+    @State private var isAllDay: Bool = false
+    @State private var location: String = ""
+    @State private var notes: String = ""
+    @State private var selectedCalendar: EKCalendar?
+    @State private var showError: Bool = false
+    @State private var errorMessage: String = ""
+    
+    private let eventStore = EKEventStore()
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 20) {
+                    // Header
+                    headerView
+                    
+                    // Title
+                    titleField
+                    
+                    Divider()
+                        .background(Color.white.opacity(0.2))
+                    
+                    // Date & Time
+                    dateTimeSection
+                    
+                    Divider()
+                        .background(Color.white.opacity(0.2))
+                    
+                    // Calendar Selection
+                    calendarSection
+                    
+                    Divider()
+                        .background(Color.white.opacity(0.2))
+                    
+                    // Location (Optional)
+                    locationField
+                    
+                    Divider()
+                        .background(Color.white.opacity(0.2))
+                    
+                    // Notes (Optional)
+                    notesField
+                    
+                    Spacer()
+                }
+                .padding(20)
+            }
+            
+            // Bottom buttons
+            bottomButtons
+        }
+        .frame(width: 400, height: 500)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
+        .onAppear {
+            // Set default calendar
+            if selectedCalendar == nil {
+                selectedCalendar = viewModel.availableCalendars.first
+            }
+        }
+        .alert("Error Creating Event", isPresented: $showError) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(errorMessage)
+        }
+    }
+    
+    private var headerView: some View {
+        HStack {
+            Button(action: { isPresented = false }) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("Back")
+                        .font(.system(size: 15, weight: .medium))
+                }
+                .foregroundColor(.blue)
+            }
+            .buttonStyle(.plain)
+            
+            Spacer()
+            
+            Text("New Event")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(.white)
+            
+            Spacer()
+            
+            // Invisible spacer for centering
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14, weight: .semibold))
+                Text("Back")
+                    .font(.system(size: 15, weight: .medium))
+            }
+            .opacity(0)
+        }
+    }
+    
+    private var titleField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 14))
+                    .foregroundColor(.blue)
+                    .frame(width: 24)
+                
+                TextField("Event Title", text: $title)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    
+    private var dateTimeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.fill")
+                    .font(.system(size: 14))
+                    .foregroundColor(.blue)
+                    .frame(width: 24)
+                
+                Toggle("All Day", isOn: $isAllDay)
+                    .toggleStyle(.switch)
+                    .tint(.blue)
+            }
+            
+            if !isAllDay {
+                VStack(spacing: 8) {
+                    DatePicker("Starts", selection: $startDate)
+                        .datePickerStyle(.compact)
+                        .labelsHidden()
+                        .padding(.leading, 32)
+                    
+                    DatePicker("Ends", selection: $endDate, in: startDate...)
+                        .datePickerStyle(.compact)
+                        .labelsHidden()
+                        .padding(.leading, 32)
+                }
+            } else {
+                DatePicker("Date", selection: $startDate, displayedComponents: .date)
+                    .datePickerStyle(.compact)
+                    .labelsHidden()
+                    .padding(.leading, 32)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    
+    private var calendarSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 14))
+                    .foregroundColor(.orange)
+                    .frame(width: 24)
+                
+                Text("Calendar")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+            
+            Menu {
+                ForEach(viewModel.availableCalendars, id: \.calendarIdentifier) { calendar in
+                    Button(action: { selectedCalendar = calendar }) {
+                        HStack {
+                            Circle()
+                                .fill(Color(cgColor: calendar.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
+                                .frame(width: 10, height: 10)
+                            Text(calendar.title)
+                            if selectedCalendar?.calendarIdentifier == calendar.calendarIdentifier {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack {
+                    if let calendar = selectedCalendar {
+                        Circle()
+                            .fill(Color(cgColor: calendar.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
+                            .frame(width: 10, height: 10)
+                        Text(calendar.title)
+                            .font(.system(size: 14))
+                    } else {
+                        Text("Select Calendar")
+                            .font(.system(size: 14))
+                            .foregroundColor(.gray)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10))
+                        .foregroundColor(.gray)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.white.opacity(0.05))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 32)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    
+    private var locationField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "location.fill")
+                    .font(.system(size: 14))
+                    .foregroundColor(.red)
+                    .frame(width: 24)
+                
+                TextField("Location (optional)", text: $location)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .foregroundColor(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    
+    private var notesField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "note.text")
+                    .font(.system(size: 14))
+                    .foregroundColor(.orange)
+                    .frame(width: 24)
+                    .padding(.top, 4)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Notes")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                    
+                    TextEditor(text: $notes)
+                        .frame(height: 80)
+                        .scrollContentBackground(.hidden)
+                        .background(Color.white.opacity(0.05))
+                        .foregroundColor(.white)
+                        .font(.system(size: 13))
+                        .cornerRadius(6)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    
+    private var bottomButtons: some View {
+        HStack(spacing: 12) {
+            Button("Cancel") {
+                isPresented = false
+            }
+            .buttonStyle(.bordered)
+            
+            Spacer()
+            
+            Button("Create Event") {
+                createEvent()
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(title.isEmpty || selectedCalendar == nil)
+        }
+        .padding(16)
+        .background(Color.black.opacity(0.3))
+    }
+    
+    private func createEvent() {
+        guard let calendar = selectedCalendar else {
+            errorMessage = "Please select a calendar"
+            showError = true
+            return
+        }
+        
+        guard !title.isEmpty else {
+            errorMessage = "Please enter an event title"
+            showError = true
+            return
+        }
+        
+        let event = EKEvent(eventStore: eventStore)
+        event.title = title
+        event.calendar = calendar
+        event.isAllDay = isAllDay
+        
+        if isAllDay {
+            // For all-day events, use start of day
+            let cal = Calendar.current
+            event.startDate = cal.startOfDay(for: startDate)
+            event.endDate = cal.startOfDay(for: startDate).addingTimeInterval(86400) // Next day
+        } else {
+            event.startDate = startDate
+            event.endDate = endDate
+        }
+        
+        if !location.isEmpty {
+            event.location = location
+        }
+        
+        if !notes.isEmpty {
+            event.notes = notes
+        }
+        
+        do {
+            try eventStore.save(event, span: .thisEvent)
+            
+            // Reload events in view model
+            viewModel.loadEvents()
+            
+            // Close the view
+            isPresented = false
+        } catch {
+            errorMessage = "Failed to create event: \(error.localizedDescription)"
+            showError = true
+        }
+    }
+}
+
+#Preview {
+    CreateEventView(
+        viewModel: CalendarViewModel(),
+        isPresented: .constant(true)
+    )
+}

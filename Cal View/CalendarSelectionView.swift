@@ -10,7 +10,7 @@ internal import EventKit
 
 struct CalendarSelectionView: View {
     @ObservedObject var viewModel: CalendarViewModel
-    @Environment(\.dismiss) private var dismiss
+    @Binding var isPresented: Bool
     
     var body: some View {
         VStack(spacing: 0) {
@@ -55,13 +55,20 @@ struct CalendarSelectionView: View {
     
     private var headerView: some View {
         HStack {
+            Button(action: { isPresented = false }) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.blue)
+            }
+            .buttonStyle(.plain)
+            
             Text("Select Calendars")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(.primary)
             
             Spacer()
             
-            Button(action: { dismiss() }) {
+            Button(action: { isPresented = false }) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 20))
                     .foregroundColor(.secondary)
@@ -125,7 +132,7 @@ struct CalendarSelectionView: View {
                 Spacer()
                 
                 Button("Done") {
-                    dismiss()
+                    isPresented = false
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -197,5 +204,8 @@ struct CalendarRow: View {
 }
 
 #Preview {
-    CalendarSelectionView(viewModel: CalendarViewModel())
+    CalendarSelectionView(
+        viewModel: CalendarViewModel(),
+        isPresented: .constant(true)
+    )
 }

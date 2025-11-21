@@ -10,8 +10,9 @@ import SwiftUI
 @main
 struct Cal_ViewApp: App {
     var body: some Scene {
-        WindowGroup {
+        MenuBarExtra("Calendar", systemImage: "calendar") {
             ContentView()
         }
+        .menuBarExtraStyle(.window)
     }
 }
