@@ -5,6 +5,9 @@
       location = "self:">
    </FileRef>
    <FileRef
-      location = "group:EditEventView.swift">
+      location = "group:AppIconPreview.swift">
+   </FileRef>
+   <FileRef
+      location = "group:SimpleAppIcon.swift">
    </FileRef>
 </Workspace>
