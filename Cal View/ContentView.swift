@@ -10,9 +10,12 @@ internal import EventKit
 
 struct ContentView: View {
     @StateObject private var viewModel = CalendarViewModel()
+    @StateObject private var launchAtLoginManager = LaunchAtLoginManager()
+    @StateObject private var appSettings = AppSettings.shared
     @State private var showCalendarSelection = false
     @State private var showEventDetail = false
     @State private var showCreateEvent = false
+    @State private var showSettings = false
     @State private var showRecurringDeleteOptions = false
     @State private var showDeleteConfirmation = false
     @State private var eventToDelete: EKEvent?
@@ -22,7 +25,14 @@ struct ContentView: View {
     
     var body: some View {
         Group {
-            if showCreateEvent {
+            if showSettings {
+                SettingsView(
+                    launchAtLoginManager: launchAtLoginManager,
+                    viewModel: viewModel,
+                    appSettings: appSettings,
+                    isPresented: $showSettings
+                )
+            } else if showCreateEvent {
                 CreateEventView(
                     viewModel: viewModel,
                     isPresented: $showCreateEvent
@@ -51,8 +61,8 @@ struct ContentView: View {
             }
         }
         .frame(
-            width: showEventDetail || showCalendarSelection || showCreateEvent ? 400 : calendarWidth, 
-            height: showEventDetail || showCalendarSelection || showCreateEvent ? 500 : calendarHeight
+            width: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 400 : calendarWidth, 
+            height: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 500 : calendarHeight
         )
         .confirmationDialog("Delete Event", isPresented: $showRecurringDeleteOptions, titleVisibility: .visible) {
             Button("Delete This Event Only", role: .destructive) {
@@ -100,7 +110,8 @@ struct ContentView: View {
                     viewModel: viewModel,
                     showCalendarSelection: $showCalendarSelection,
                     showEventDetail: $showEventDetail,
-                    showCreateEvent: $showCreateEvent
+                    showCreateEvent: $showCreateEvent,
+                    showSettings: $showSettings
                 )
                 .frame(width: 340)
                 .padding(12)

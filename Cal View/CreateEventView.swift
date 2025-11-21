@@ -25,6 +25,7 @@ struct CreateEventView: View {
     @State private var errorMessage: String = ""
     
     private let eventStore = EKEventStore()
+    private let appSettings = AppSettings.shared
     
     var body: some View {
         VStack(spacing: 0) {
@@ -79,9 +80,14 @@ struct CreateEventView: View {
         .frame(width: 400, height: 500)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
         .onAppear {
-            // Set default calendar
+            // Set default calendar from settings, or fall back to first available
             if selectedCalendar == nil {
-                selectedCalendar = viewModel.availableCalendars.first
+                if let defaultIdentifier = appSettings.defaultCalendarIdentifier,
+                   let defaultCalendar = viewModel.availableCalendars.first(where: { $0.calendarIdentifier == defaultIdentifier }) {
+                    selectedCalendar = defaultCalendar
+                } else {
+                    selectedCalendar = viewModel.availableCalendars.first
+                }
             }
         }
         .alert("Error Creating Event", isPresented: $showError) {

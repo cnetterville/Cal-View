@@ -14,6 +14,7 @@ struct EventListView: View {
     @Binding var showCalendarSelection: Bool
     @Binding var showEventDetail: Bool
     @Binding var showCreateEvent: Bool
+    @Binding var showSettings: Bool
     private let calendar = Calendar.current
     
     var body: some View {
@@ -92,6 +93,20 @@ struct EventListView: View {
                 
                 Spacer()
                 
+                // Settings button
+                Button(action: { showSettings = true }) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white.opacity(0.6))
+                        .padding(6)
+                        .background(
+                            Circle()
+                                .fill(Color.white.opacity(0.05))
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Settings")
+                
                 Button(action: {
                     NSApplication.shared.terminate(nil)
                 }) {
@@ -140,35 +155,38 @@ struct EventListView: View {
             viewModel.selectedEvent = event
             showEventDetail = true
         }) {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 // Calendar color indicator
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Color(cgColor: event.calendar?.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
-                    .frame(width: 2.5)
+                    .frame(width: 2.5, height: 96)
                 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text("NEXT EVENT")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 8, weight: .bold))
                         .foregroundColor(.gray)
                     
                     Text(event.title ?? "Untitled")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.white)
                         .lineLimit(1)
+                        .padding(.top, 1)
                     
                     Text(timeUntilString(for: event.startDate))
-                        .font(.system(size: 11))
+                        .font(.system(size: 10))
                         .foregroundColor(.blue)
+                        .padding(.top, 1)
                 }
                 
                 Spacer()
                 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 8, weight: .semibold))
                     .foregroundColor(.gray)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .frame(height: 100)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
             .background(
                 RoundedRectangle(cornerRadius: 5)
                     .fill(Color.blue.opacity(0.1))
@@ -180,7 +198,7 @@ struct EventListView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .padding(.bottom, 4)
     }
     
     private var calendarFilterButton: some View {
@@ -294,16 +312,16 @@ struct EventCard: View {
     private let calendar = Calendar.current
     
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .center, spacing: 10) {
             // Time indicator
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(timeString)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
                 
                 if !event.isAllDay {
                     Text(durationString)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundColor(.gray)
                 }
             }
@@ -312,14 +330,14 @@ struct EventCard: View {
             // Color bar
             RoundedRectangle(cornerRadius: 2)
                 .fill(calendarColor)
-                .frame(width: 3)
+                .frame(width: 3, height: 35)
             
             // Event details
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(event.title ?? "Untitled Event")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.white)
-                    .lineLimit(2)
+                    .lineLimit(1)
                 
                 // Time zone indicator if different from current
                 if !event.isAllDay, let eventTimeZone = event.timeZone, eventTimeZone != TimeZone.current {
@@ -350,13 +368,13 @@ struct EventCard: View {
                         .font(.system(size: 12))
                         .foregroundColor(.gray.opacity(0.8))
                         .lineLimit(2)
-                        .padding(.top, 2)
+                        .padding(.top, 1)
                 }
             }
             
             Spacer()
         }
-        .padding(12)
+        .padding(8)
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color.white.opacity(0.05))
@@ -411,7 +429,8 @@ struct EventCard: View {
         viewModel: CalendarViewModel(),
         showCalendarSelection: .constant(false),
         showEventDetail: .constant(false),
-        showCreateEvent: .constant(false)
+        showCreateEvent: .constant(false),
+        showSettings: .constant(false)
     )
     .frame(width: 340, height: 500)
     .background(Color.black)

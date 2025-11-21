@@ -43,6 +43,7 @@ In Xcode:
 ## Features
 
 - **MenuBar Integration**: Lives in your menubar, accessible anytime
+- **Launch at Login**: Option to automatically start the app when you log in
 - **4-Month View**: Shows current month plus next 3 months
 - **Calendar Events**: Integrates with macOS Calendar to show events
 - **Event Indicators**: Small dots under dates that have events
@@ -54,7 +55,9 @@ In Xcode:
 1. Click the calendar icon in your menubar
 2. The app will request calendar access on first launch
 3. View your calendar and events in the dropdown window
-4. Click outside to dismiss
+4. Click the gear icon (⚙️) to access Settings
+5. Enable "Launch at Login" to have Cal View start automatically when you log in
+6. Click outside to dismiss
 
 ## Architecture
 
