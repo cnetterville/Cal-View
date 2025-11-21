@@ -10,6 +10,12 @@ internal import EventKit
 import SwiftUI
 import Combine
 
+enum CalendarViewMode: String, CaseIterable {
+    case oneMonth = "1 Month"
+    case fourMonths = "4 Months"
+    case week = "Week"
+}
+
 @MainActor
 class CalendarViewModel: ObservableObject {
     @Published var events: [EKEvent] = []
@@ -20,6 +26,7 @@ class CalendarViewModel: ObservableObject {
     @Published var monthOffset: Int = 0 // 0 means current month, positive = future, negative = past
     @Published var selectedEvent: EKEvent? = nil
     @Published var lastRefreshDate: Date = Date()
+    @Published var viewMode: CalendarViewMode = .fourMonths
     
     private let eventStore = EKEventStore()
     private let selectedCalendarsKey = "selectedCalendarIdentifiers"
@@ -146,6 +153,18 @@ class CalendarViewModel: ObservableObject {
     }
     
     func goToPreviousMonth() {
+        monthOffset -= 1
+        loadEvents()
+    }
+    
+    func goToNextWeek() {
+        // Each offset represents 1 week in week view mode
+        monthOffset += 1
+        loadEvents()
+    }
+    
+    func goToPreviousWeek() {
+        // Each offset represents 1 week in week view mode
         monthOffset -= 1
         loadEvents()
     }

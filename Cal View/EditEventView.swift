@@ -471,7 +471,7 @@ struct EditEventView: View {
     }
     
     private func saveChanges() {
-        guard let calendar = selectedCalendar else {
+        guard selectedCalendar != nil else {
             errorMessage = "Please select a calendar"
             showError = true
             return

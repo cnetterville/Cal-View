@@ -51,8 +51,8 @@ struct ContentView: View {
             }
         }
         .frame(
-            width: showEventDetail || showCalendarSelection || showCreateEvent ? 400 : 1020, 
-            height: showEventDetail || showCalendarSelection || showCreateEvent ? 500 : 700
+            width: showEventDetail || showCalendarSelection || showCreateEvent ? 400 : calendarWidth, 
+            height: showEventDetail || showCalendarSelection || showCreateEvent ? 500 : calendarHeight
         )
         .confirmationDialog("Delete Event", isPresented: $showRecurringDeleteOptions, titleVisibility: .visible) {
             Button("Delete This Event Only", role: .destructive) {
@@ -93,7 +93,7 @@ struct ContentView: View {
             } else {
                 // Calendar grid on the left
                 calendarGrid
-                    .frame(width: 680)
+                    .frame(width: calendarGridWidth)
                 
                 // Event list on the right
                 EventListView(
@@ -107,6 +107,34 @@ struct ContentView: View {
             }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
+    }
+    
+    // MARK: - Layout Helpers
+    
+    private var calendarWidth: CGFloat {
+        calendarGridWidth + 340
+    }
+    
+    private var calendarHeight: CGFloat {
+        switch viewModel.viewMode {
+        case .week:
+            return 400
+        case .oneMonth:
+            return 550
+        case .fourMonths:
+            return 700
+        }
+    }
+    
+    private var calendarGridWidth: CGFloat {
+        switch viewModel.viewMode {
+        case .week:
+            return 680
+        case .oneMonth:
+            return 680
+        case .fourMonths:
+            return 680
+        }
     }
     
     private var authorizationView: some View {
@@ -138,22 +166,15 @@ struct ContentView: View {
             // Navigation bar
             navigationBar
             
-            // Calendar grid
-            LazyVGrid(columns: [
-                GridItem(.flexible(), spacing: 0),
-                GridItem(.flexible(), spacing: 0)
-            ], spacing: 0) {
-                ForEach(0..<4, id: \.self) { index in
-                    MonthView(
-                        month: monthDate(offsetBy: index),
-                        today: Date(),
-                        viewModel: viewModel
-                    )
-                    .background(
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Color.black.opacity(0.6))
-                    )
-                    .padding(6)
+            // Calendar content based on view mode
+            Group {
+                switch viewModel.viewMode {
+                case .week:
+                    weekView
+                case .oneMonth:
+                    singleMonthView
+                case .fourMonths:
+                    fourMonthsView
                 }
             }
             .padding(.horizontal, 8)
@@ -161,63 +182,153 @@ struct ContentView: View {
         }
     }
     
-    private var navigationBar: some View {
-        HStack(spacing: 16) {
-            // Previous button
-            Button(action: { viewModel.goToPreviousMonth() }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 32, height: 32)
-                    .background(
-                        Circle()
-                            .fill(Color.white.opacity(0.1))
-                    )
+    private var fourMonthsView: some View {
+        LazyVGrid(columns: [
+            GridItem(.flexible(), spacing: 0),
+            GridItem(.flexible(), spacing: 0)
+        ], spacing: 0) {
+            ForEach(0..<4, id: \.self) { index in
+                MonthView(
+                    month: monthDate(offsetBy: index),
+                    today: Date(),
+                    viewModel: viewModel
+                )
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Color.black.opacity(0.6))
+                )
+                .padding(6)
             }
-            .buttonStyle(.plain)
-            
-            Spacer()
-            
-            // Reset button (only show if not on current month)
-            if !viewModel.isShowingCurrentMonth {
+        }
+    }
+    
+    private var singleMonthView: some View {
+        MonthView(
+            month: monthDate(offsetBy: 0),
+            today: Date(),
+            viewModel: viewModel
+        )
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.black.opacity(0.6))
+        )
+        .padding(6)
+    }
+    
+    private var weekView: some View {
+        WeekView(
+            startDate: weekStartDate,
+            today: Date(),
+            viewModel: viewModel
+        )
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.black.opacity(0.6))
+        )
+        .padding(6)
+    }
+    
+    private var weekStartDate: Date {
+        let cal = Calendar.current
+        let today = Date()
+        
+        // Get the start of the current week
+        let components = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: today)
+        let currentWeekStart = cal.date(from: components) ?? today
+        
+        // Add the offset in weeks
+        return cal.date(byAdding: .weekOfYear, value: viewModel.monthOffset, to: currentWeekStart) ?? currentWeekStart
+    }
+    
+    private var navigationBar: some View {
+        ZStack {
+            // Background layer with navigation buttons
+            HStack(spacing: 16) {
+                // Previous button
                 Button(action: { 
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        viewModel.resetToToday()
+                    switch viewModel.viewMode {
+                    case .week:
+                        viewModel.goToPreviousWeek()
+                    case .oneMonth, .fourMonths:
+                        viewModel.goToPreviousMonth()
                     }
                 }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 13, weight: .medium))
-                        Text("Today")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.blue)
-                    )
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 32, height: 32)
+                        .background(
+                            Circle()
+                                .fill(Color.white.opacity(0.1))
+                        )
                 }
                 .buttonStyle(.plain)
-                .transition(.scale.combined(with: .opacity))
+                
+                Spacer()
+                
+                // Next button
+                Button(action: { 
+                    switch viewModel.viewMode {
+                    case .week:
+                        viewModel.goToNextWeek()
+                    case .oneMonth, .fourMonths:
+                        viewModel.goToNextMonth()
+                    }
+                }) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 32, height: 32)
+                        .background(
+                            Circle()
+                                .fill(Color.white.opacity(0.1))
+                        )
+                }
+                .buttonStyle(.plain)
             }
             
-            Spacer()
-            
-            // Next button
-            Button(action: { viewModel.goToNextMonth() }) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 32, height: 32)
-                    .background(
-                        Circle()
-                            .fill(Color.white.opacity(0.1))
-                    )
+            // Centered picker overlay
+            Picker("View", selection: $viewModel.viewMode) {
+                ForEach(CalendarViewMode.allCases, id: \.self) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
             }
-            .buttonStyle(.plain)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 240)
+            .fixedSize()
+            
+            // Reset button positioned on the right
+            HStack {
+                Spacer()
+                
+                if !viewModel.isShowingCurrentMonth {
+                    Button(action: { 
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            viewModel.resetToToday()
+                        }
+                    }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 13, weight: .medium))
+                            Text("Today")
+                                .font(.system(size: 14, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.blue)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.scale.combined(with: .opacity))
+                    .padding(.trailing, 48) // Space from the right edge
+                }
+            }
         }
+        .frame(height: 44)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
