@@ -13,7 +13,12 @@ struct ContentView: View {
     @State private var showCalendarSelection = false
     @State private var showEventDetail = false
     @State private var showCreateEvent = false
+    @State private var showRecurringDeleteOptions = false
+    @State private var showDeleteConfirmation = false
+    @State private var eventToDelete: EKEvent?
+    @State private var deleteSpan: EKSpan = .thisEvent
     private let calendar = Calendar.current
+    private let eventStore = EKEventStore()
     
     var body: some View {
         Group {
@@ -26,7 +31,15 @@ struct ContentView: View {
                 EventDetailView(
                     event: event,
                     isPresented: $showEventDetail,
-                    viewModel: viewModel
+                    viewModel: viewModel,
+                    onDeleteRequest: { event in
+                        eventToDelete = event
+                        if event.hasRecurrenceRules {
+                            showRecurringDeleteOptions = true
+                        } else {
+                            showDeleteConfirmation = true
+                        }
+                    }
                 )
             } else if showCalendarSelection {
                 CalendarSelectionView(
@@ -41,6 +54,25 @@ struct ContentView: View {
             width: showEventDetail || showCalendarSelection || showCreateEvent ? 400 : 1020, 
             height: showEventDetail || showCalendarSelection || showCreateEvent ? 500 : 700
         )
+        .confirmationDialog("Delete Event", isPresented: $showRecurringDeleteOptions, titleVisibility: .visible) {
+            Button("Delete This Event Only", role: .destructive) {
+                deleteEvent(span: .thisEvent)
+            }
+            Button("Delete All Future Events", role: .destructive) {
+                deleteEvent(span: .futureEvents)
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This is a recurring event. Do you want to delete only this occurrence or all future occurrences?")
+        }
+        .alert("Delete Event", isPresented: $showDeleteConfirmation) {
+            Button("Cancel", role: .cancel) { }
+            Button("Delete", role: .destructive) {
+                deleteEvent(span: .thisEvent)
+            }
+        } message: {
+            Text("Are you sure you want to delete \"\(eventToDelete?.title ?? "this event")\"? This action cannot be undone.")
+        }
         .task {
             if viewModel.authorizationStatus == .notDetermined {
                 await viewModel.requestAccess()
@@ -193,6 +225,23 @@ struct ContentView: View {
     private func monthDate(offsetBy offset: Int) -> Date {
         let baseOffset = viewModel.monthOffset + offset
         return calendar.date(byAdding: .month, value: baseOffset, to: Date()) ?? Date()
+    }
+    
+    private func deleteEvent(span: EKSpan) {
+        guard let event = eventToDelete else { return }
+        
+        do {
+            try eventStore.remove(event, span: span)
+            viewModel.refreshEvents()
+            
+            // Close the detail view after deletion
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                showEventDetail = false
+                eventToDelete = nil
+            }
+        } catch {
+            print("Failed to delete event: \(error)")
+        }
     }
 }
 

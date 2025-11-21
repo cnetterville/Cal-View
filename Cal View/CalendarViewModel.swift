@@ -25,6 +25,11 @@ class CalendarViewModel: ObservableObject {
     private let selectedCalendarsKey = "selectedCalendarIdentifiers"
     private var cancellables = Set<AnyCancellable>()
     
+    // Public accessor for event store (needed for editing/deleting events)
+    var store: EKEventStore {
+        eventStore
+    }
+    
     init() {
         loadSavedCalendarSelection()
         checkAuthorizationStatus()

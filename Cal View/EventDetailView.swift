@@ -14,11 +14,13 @@ struct EventDetailView: View {
     let event: EKEvent
     @Binding var isPresented: Bool
     @ObservedObject var viewModel: CalendarViewModel
+    let onDeleteRequest: (EKEvent) -> Void
     
     @State private var showEditView = false
-    @State private var showDeleteConfirmation = false
-    
-    private let eventStore = EKEventStore()
+    @State private var showRecurringDeleteOptions: Bool = false
+    @State private var showDeleteConfirmation: Bool = false
+    @State private var showError: Bool = false
+    @State private var errorMessage: String = ""
     
     var body: some View {
         Group {
@@ -26,14 +28,9 @@ struct EventDetailView: View {
                 EditEventView(
                     viewModel: viewModel,
                     isPresented: $showEditView,
-                    event: event
+                    event: event,
+                    onDeleteRequest: onDeleteRequest
                 )
-                .onDisappear {
-                    // When edit view closes, also close detail view
-                    if !showEditView {
-                        isPresented = false
-                    }
-                }
             } else {
                 VStack(spacing: 0) {
                     ScrollView {
@@ -88,14 +85,57 @@ struct EventDetailView: View {
                 }
                 .frame(width: 400, height: 500)
                 .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
-                .alert("Delete Event", isPresented: $showDeleteConfirmation) {
-                    Button("Cancel", role: .cancel) { }
-                    Button("Delete", role: .destructive) {
-                        deleteEvent()
-                    }
-                } message: {
-                    Text("Are you sure you want to delete \"\(event.title ?? "this event")\"? This action cannot be undone.")
-                }
+            }
+        }
+        .overlay {
+            if showError {
+                CustomAlertView(
+                    title: "Error Deleting Event",
+                    message: errorMessage,
+                    buttons: [
+                        AlertButton(title: "OK", role: .cancel) {
+                            showError = false
+                        }
+                    ]
+                )
+            }
+        }
+        .overlay {
+            if showRecurringDeleteOptions {
+                CustomAlertView(
+                    title: "Delete Event",
+                    message: "This is a recurring event. Do you want to delete only this occurrence or all future occurrences?",
+                    buttons: [
+                        AlertButton(title: "Delete This Event Only", role: .destructive) {
+                            showRecurringDeleteOptions = false
+                            deleteEvent(span: .thisEvent)
+                        },
+                        AlertButton(title: "Delete All Future Events", role: .destructive) {
+                            showRecurringDeleteOptions = false
+                            deleteEvent(span: .futureEvents)
+                        },
+                        AlertButton(title: "Cancel", role: .cancel) {
+                            showRecurringDeleteOptions = false
+                        }
+                    ]
+                )
+            }
+        }
+        .overlay {
+            if showDeleteConfirmation {
+                CustomAlertView(
+                    title: "Delete Event",
+                    message: "Are you sure you want to delete \"\(event.title ?? "this event")\"? This action cannot be undone.",
+                    buttons: [
+                        AlertButton(title: "Delete", role: .destructive) {
+                            showDeleteConfirmation = false
+                            deleteEvent(span: .thisEvent)
+                        },
+                        AlertButton(title: "Cancel", role: .cancel) {
+                            showDeleteConfirmation = false
+                        }
+                    ]
+                )
             }
         }
     }
@@ -179,6 +219,19 @@ struct EventDetailView: View {
                                 Text("(Local: \(timeInCurrentTimeZone))")
                                     .font(.system(size: 12))
                                     .foregroundColor(.gray)
+                            }
+                            .padding(.top, 2)
+                        }
+                        
+                        // Show recurring indicator
+                        if event.hasRecurrenceRules {
+                            HStack(spacing: 4) {
+                                Image(systemName: "repeat")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.purple)
+                                Text(recurrenceDescription)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.purple)
                             }
                             .padding(.top, 2)
                         }
@@ -308,7 +361,14 @@ struct EventDetailView: View {
     
     private var actionButtons: some View {
         HStack(spacing: 12) {
-            Button(action: { showDeleteConfirmation = true }) {
+            Button(action: { 
+                // Check if it's a recurring event
+                if event.hasRecurrenceRules {
+                    showRecurringDeleteOptions = true
+                } else {
+                    showDeleteConfirmation = true
+                }
+            }) {
                 HStack(spacing: 6) {
                     Image(systemName: "trash")
                         .font(.system(size: 13))
@@ -350,21 +410,26 @@ struct EventDetailView: View {
         .background(Color.black.opacity(0.3))
     }
     
+    private func deleteEvent(span: EKSpan) {
+        do {
+            try viewModel.store.remove(event, span: span, commit: true)
+            viewModel.refreshEvents()
+            
+            // Delay closing to allow dialog to dismiss properly
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                isPresented = false
+            }
+        } catch {
+            errorMessage = "Failed to delete event: \(error.localizedDescription)"
+            showError = true
+        }
+    }
+    
     private var timeInCurrentTimeZone: String {
         let formatter = DateFormatter()
         formatter.timeZone = TimeZone.current
         formatter.timeStyle = .short
         return formatter.string(from: event.startDate)
-    }
-    
-    private func deleteEvent() {
-        do {
-            try eventStore.remove(event, span: .thisEvent)
-            viewModel.refreshEvents()
-            isPresented = false
-        } catch {
-            print("Failed to delete event: \(error)")
-        }
     }
     
     private var calendarColor: Color {
@@ -419,12 +484,46 @@ struct EventDetailView: View {
             return .gray
         }
     }
+    
+    private var recurrenceDescription: String {
+        guard let recurrenceRules = event.recurrenceRules, let rule = recurrenceRules.first else {
+            return "Repeats"
+        }
+        
+        let interval = rule.interval
+        
+        switch rule.frequency {
+        case .daily:
+            if interval > 1 {
+                return "Repeats every \(interval) days"
+            }
+            return "Repeats daily"
+        case .weekly:
+            if interval > 1 {
+                return "Repeats every \(interval) weeks"
+            }
+            return "Repeats weekly"
+        case .monthly:
+            if interval > 1 {
+                return "Repeats every \(interval) months"
+            }
+            return "Repeats monthly"
+        case .yearly:
+            if interval > 1 {
+                return "Repeats every \(interval) years"
+            }
+            return "Repeats yearly"
+        @unknown default:
+            return "Repeats"
+        }
+    }
 }
 
 #Preview {
     EventDetailView(
         event: EKEvent(),
         isPresented: .constant(true),
-        viewModel: CalendarViewModel()
+        viewModel: CalendarViewModel(),
+        onDeleteRequest: { _ in }
     )
 }

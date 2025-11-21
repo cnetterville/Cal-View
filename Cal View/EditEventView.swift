@@ -13,6 +13,7 @@ struct EditEventView: View {
     @ObservedObject var viewModel: CalendarViewModel
     @Binding var isPresented: Bool
     let event: EKEvent
+    let onDeleteRequest: (EKEvent) -> Void
     
     @State private var title: String = ""
     @State private var startDate: Date = Date()
@@ -24,9 +25,9 @@ struct EditEventView: View {
     @State private var selectedTimeZone: TimeZone = TimeZone.current
     @State private var showError: Bool = false
     @State private var errorMessage: String = ""
+    @State private var showRecurringSaveOptions: Bool = false
+    @State private var showRecurringDeleteOptions: Bool = false
     @State private var showDeleteConfirmation: Bool = false
-    
-    private let eventStore = EKEventStore()
     
     var body: some View {
         VStack(spacing: 0) {
@@ -83,18 +84,77 @@ struct EditEventView: View {
         .onAppear {
             loadEventData()
         }
-        .alert("Error Updating Event", isPresented: $showError) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(errorMessage)
-        }
-        .alert("Delete Event", isPresented: $showDeleteConfirmation) {
-            Button("Cancel", role: .cancel) { }
-            Button("Delete", role: .destructive) {
-                deleteEvent()
+        .overlay {
+            if showError {
+                CustomAlertView(
+                    title: "Error Updating Event",
+                    message: errorMessage,
+                    buttons: [
+                        AlertButton(title: "OK", role: .cancel) {
+                            showError = false
+                        }
+                    ]
+                )
             }
-        } message: {
-            Text("Are you sure you want to delete \"\(event.title ?? "this event")\"? This action cannot be undone.")
+        }
+        .overlay {
+            if showRecurringSaveOptions {
+                CustomAlertView(
+                    title: "Save Changes",
+                    message: "This is a recurring event. Do you want to save changes to only this occurrence or all future occurrences?",
+                    buttons: [
+                        AlertButton(title: "Save This Event Only", role: .default) {
+                            showRecurringSaveOptions = false
+                            performSave(span: .thisEvent)
+                        },
+                        AlertButton(title: "Save All Future Events", role: .default) {
+                            showRecurringSaveOptions = false
+                            performSave(span: .futureEvents)
+                        },
+                        AlertButton(title: "Cancel", role: .cancel) {
+                            showRecurringSaveOptions = false
+                        }
+                    ]
+                )
+            }
+        }
+        .overlay {
+            if showRecurringDeleteOptions {
+                CustomAlertView(
+                    title: "Delete Event",
+                    message: "This is a recurring event. Do you want to delete only this occurrence or all future occurrences?",
+                    buttons: [
+                        AlertButton(title: "Delete This Event Only", role: .destructive) {
+                            showRecurringDeleteOptions = false
+                            deleteEvent(span: .thisEvent)
+                        },
+                        AlertButton(title: "Delete All Future Events", role: .destructive) {
+                            showRecurringDeleteOptions = false
+                            deleteEvent(span: .futureEvents)
+                        },
+                        AlertButton(title: "Cancel", role: .cancel) {
+                            showRecurringDeleteOptions = false
+                        }
+                    ]
+                )
+            }
+        }
+        .overlay {
+            if showDeleteConfirmation {
+                CustomAlertView(
+                    title: "Delete Event",
+                    message: "Are you sure you want to delete \"\(event.title ?? "this event")\"? This action cannot be undone.",
+                    buttons: [
+                        AlertButton(title: "Delete", role: .destructive) {
+                            showDeleteConfirmation = false
+                            deleteEvent(span: .thisEvent)
+                        },
+                        AlertButton(title: "Cancel", role: .cancel) {
+                            showDeleteConfirmation = false
+                        }
+                    ]
+                )
+            }
         }
     }
     
@@ -119,7 +179,14 @@ struct EditEventView: View {
             
             Spacer()
             
-            Button(action: { showDeleteConfirmation = true }) {
+            Button(action: { 
+                // Check if it's a recurring event
+                if event.hasRecurrenceRules {
+                    showRecurringDeleteOptions = true
+                } else {
+                    showDeleteConfirmation = true
+                }
+            }) {
                 Image(systemName: "trash")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.red)
@@ -375,6 +442,7 @@ struct EditEventView: View {
                 isPresented = false
             }
             .buttonStyle(.bordered)
+            .keyboardShortcut(.cancelAction)
             
             Spacer()
             
@@ -382,6 +450,7 @@ struct EditEventView: View {
                 saveChanges()
             }
             .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
             .disabled(title.isEmpty || selectedCalendar == nil)
         }
         .padding(16)
@@ -414,9 +483,18 @@ struct EditEventView: View {
             return
         }
         
+        // Check if it's a recurring event
+        if event.hasRecurrenceRules {
+            showRecurringSaveOptions = true
+        } else {
+            performSave(span: .thisEvent)
+        }
+    }
+    
+    private func performSave(span: EKSpan) {
         // Update event properties
         event.title = title
-        event.calendar = calendar
+        event.calendar = selectedCalendar
         event.isAllDay = isAllDay
         event.timeZone = selectedTimeZone
         
@@ -434,7 +512,7 @@ struct EditEventView: View {
         event.notes = notes.isEmpty ? nil : notes
         
         do {
-            try eventStore.save(event, span: .thisEvent)
+            try viewModel.store.save(event, span: span, commit: true)
             
             // Reload events in view model
             viewModel.refreshEvents()
@@ -447,11 +525,15 @@ struct EditEventView: View {
         }
     }
     
-    private func deleteEvent() {
+    private func deleteEvent(span: EKSpan) {
         do {
-            try eventStore.remove(event, span: .thisEvent)
+            try viewModel.store.remove(event, span: span, commit: true)
             viewModel.refreshEvents()
-            isPresented = false
+            
+            // Delay closing to allow dialog to dismiss properly
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                isPresented = false
+            }
         } catch {
             errorMessage = "Failed to delete event: \(error.localizedDescription)"
             showError = true
@@ -501,6 +583,7 @@ struct EditEventView: View {
     EditEventView(
         viewModel: CalendarViewModel(),
         isPresented: .constant(true),
-        event: EKEvent()
+        event: EKEvent(),
+        onDeleteRequest: { _ in }
     )
 }
