@@ -83,24 +83,34 @@ class MenuBarIconProvider: ObservableObject {
         NSColor.white.setFill()
         headerPath.fill()
         
-        // Draw binding rings (small circles at the top)
-        let ringY = size.height - 2.5
-        let ringRadius: CGFloat = 1.2
+        // Draw binding rings (metal ring style with holes)
+        let ringY = size.height - 2.8
+        let outerRadius: CGFloat = 1.5
+        let innerRadius: CGFloat = 0.7
         
-        for x in stride(from: 5.0, through: size.width - 5, by: 4.5) {
-            let ringRect = NSRect(x: x - ringRadius, y: ringY - ringRadius, 
-                                 width: ringRadius * 2, height: ringRadius * 2)
-            let ringPath = NSBezierPath(ovalIn: ringRect)
+        for x in stride(from: 5.5, through: size.width - 5.5, by: 5.5) {
+            // Outer ring (metallic appearance)
+            let outerRingRect = NSRect(x: x - outerRadius, y: ringY - outerRadius, 
+                                      width: outerRadius * 2, height: outerRadius * 2)
+            let outerRingPath = NSBezierPath(ovalIn: outerRingRect)
             
-            // Draw shadow/inner ring for depth
-            NSColor(white: 0.7, alpha: 0.6).setFill()
-            ringPath.fill()
+            // Gray metallic ring
+            NSColor(white: 0.5, alpha: 1.0).setFill()
+            outerRingPath.fill()
             
-            // Draw main ring
-            let innerRingRect = ringRect.insetBy(dx: 0.3, dy: 0.3)
+            // Inner hole (darker to show depth)
+            let innerRingRect = NSRect(x: x - innerRadius, y: ringY - innerRadius, 
+                                      width: innerRadius * 2, height: innerRadius * 2)
             let innerRingPath = NSBezierPath(ovalIn: innerRingRect)
-            NSColor.white.setFill()
+            NSColor(white: 0.2, alpha: 1.0).setFill()
             innerRingPath.fill()
+            
+            // Highlight on top-left for metallic shine
+            let highlightRect = NSRect(x: x - outerRadius + 0.3, y: ringY + 0.2, 
+                                       width: 0.8, height: 0.8)
+            let highlightPath = NSBezierPath(ovalIn: highlightRect)
+            NSColor(white: 0.75, alpha: 0.8).setFill()
+            highlightPath.fill()
         }
         
         // Draw day number
