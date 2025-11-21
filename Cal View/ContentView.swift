@@ -45,7 +45,7 @@ struct ContentView: View {
                 await viewModel.requestAccess()
             }
         }
-        .onChange(of: showEventDetail) { newValue in
+        .onChange(of: showEventDetail) { oldValue, newValue in
             if !newValue {
                 viewModel.selectedEvent = nil
             }
