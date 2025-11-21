@@ -84,15 +84,23 @@ class MenuBarIconProvider: ObservableObject {
         headerPath.fill()
         
         // Draw binding rings (small circles at the top)
-        let ringY = size.height - 3
-        let ringRadius: CGFloat = 0.8
+        let ringY = size.height - 2.5
+        let ringRadius: CGFloat = 1.2
         
-        for x in stride(from: 5.0, through: size.width - 5, by: 4.0) {
+        for x in stride(from: 5.0, through: size.width - 5, by: 4.5) {
             let ringRect = NSRect(x: x - ringRadius, y: ringY - ringRadius, 
                                  width: ringRadius * 2, height: ringRadius * 2)
             let ringPath = NSBezierPath(ovalIn: ringRect)
-            NSColor(white: 0.9, alpha: 0.8).setFill()
+            
+            // Draw shadow/inner ring for depth
+            NSColor(white: 0.7, alpha: 0.6).setFill()
             ringPath.fill()
+            
+            // Draw main ring
+            let innerRingRect = ringRect.insetBy(dx: 0.3, dy: 0.3)
+            let innerRingPath = NSBezierPath(ovalIn: innerRingRect)
+            NSColor.white.setFill()
+            innerRingPath.fill()
         }
         
         // Draw day number
