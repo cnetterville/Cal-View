@@ -19,13 +19,21 @@ class CalendarViewModel: ObservableObject {
     @Published var selectedCalendarIdentifiers: Set<String> = []
     @Published var monthOffset: Int = 0 // 0 means current month, positive = future, negative = past
     @Published var selectedEvent: EKEvent? = nil
+    @Published var lastRefreshDate: Date = Date()
     
     private let eventStore = EKEventStore()
     private let selectedCalendarsKey = "selectedCalendarIdentifiers"
+    private var cancellables = Set<AnyCancellable>()
     
     init() {
         loadSavedCalendarSelection()
         checkAuthorizationStatus()
+        setupEventStoreNotifications()
+    }
+    
+    deinit {
+        // Remove notification observers
+        NotificationCenter.default.removeObserver(self)
     }
     
     func checkAuthorizationStatus() {
@@ -48,6 +56,36 @@ class CalendarViewModel: ObservableObject {
         } catch {
             print("Failed to request calendar access: \(error)")
         }
+    }
+    
+    // MARK: - Event Store Notifications
+    
+    private func setupEventStoreNotifications() {
+        // Listen for changes to the EventKit database
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(eventStoreChanged),
+            name: .EKEventStoreChanged,
+            object: eventStore
+        )
+    }
+    
+    @objc private func eventStoreChanged(notification: Notification) {
+        // Reload calendars in case they were added/removed
+        loadCalendars()
+        
+        // Reload events to reflect changes
+        loadEvents()
+        
+        print("📅 Calendar data refreshed due to external changes")
+    }
+    
+    // MARK: - Manual Refresh
+    
+    func refreshEvents() {
+        loadCalendars()
+        loadEvents()
+        print("🔄 Calendar data manually refreshed")
     }
     
     // MARK: - Calendar Management
@@ -140,6 +178,9 @@ class CalendarViewModel: ObservableObject {
             calendars: selectedCalendars.isEmpty ? nil : selectedCalendars
         )
         events = eventStore.events(matching: predicate)
+        
+        // Update last refresh timestamp
+        lastRefreshDate = Date()
     }
     
     func hasEvents(on date: Date) -> Bool {

@@ -72,6 +72,24 @@ struct EventListView: View {
                 }
                 .buttonStyle(.plain)
                 
+                // Refresh button
+                Button(action: { 
+                    withAnimation {
+                        viewModel.refreshEvents()
+                    }
+                }) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white.opacity(0.6))
+                        .padding(6)
+                        .background(
+                            Circle()
+                                .fill(Color.white.opacity(0.05))
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Refresh calendar data")
+                
                 Spacer()
                 
                 Button(action: {
@@ -128,18 +146,18 @@ struct EventListView: View {
                     .fill(Color(cgColor: event.calendar?.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
                     .frame(width: 2.5)
                 
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("NEXT EVENT")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundColor(.gray)
                     
                     Text(event.title ?? "Untitled")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white)
                         .lineLimit(1)
                     
                     Text(timeUntilString(for: event.startDate))
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundColor(.blue)
                 }
                 
