@@ -9,9 +9,13 @@ import SwiftUI
 
 @main
 struct Cal_ViewApp: App {
+    @StateObject private var iconProvider = MenuBarIconProvider()
+    
     var body: some Scene {
-        MenuBarExtra("Calendar", systemImage: "calendar") {
+        MenuBarExtra {
             ContentView()
+        } label: {
+            Image(nsImage: iconProvider.icon)
         }
         .menuBarExtraStyle(.window)
     }
