@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var showDeleteConfirmation = false
     @State private var eventToDelete: EKEvent?
     @State private var deleteSpan: EKSpan = .thisEvent
+    @State private var currentDate = Date() // Track the current date dynamically
     private let calendar = Calendar.current
     private let eventStore = EKEventStore()
     
@@ -95,6 +96,21 @@ struct ContentView: View {
         .onChange(of: showEventDetail) { oldValue, newValue in
             if !newValue {
                 viewModel.selectedEvent = nil
+            }
+        }
+        .onAppear {
+            // Update current date whenever the view appears
+            updateCurrentDate()
+        }
+    }
+    
+    private func updateCurrentDate() {
+        currentDate = Date()
+        // Also reset to today if we're on a different day
+        if viewModel.monthOffset == 0 {
+            // Only update selectedDate if it's not the same day as today
+            if !calendar.isDate(viewModel.selectedDate, inSameDayAs: currentDate) {
+                viewModel.selectedDate = currentDate
             }
         }
     }
@@ -206,7 +222,7 @@ struct ContentView: View {
             ForEach(0..<4, id: \.self) { index in
                 MonthView(
                     month: monthDate(offsetBy: index),
-                    today: Date(),
+                    today: currentDate,
                     viewModel: viewModel
                 )
                 .background(
@@ -221,7 +237,7 @@ struct ContentView: View {
     private var singleMonthView: some View {
         MonthView(
             month: monthDate(offsetBy: 0),
-            today: Date(),
+            today: currentDate,
             viewModel: viewModel
         )
         .background(
@@ -234,7 +250,7 @@ struct ContentView: View {
     private var weekView: some View {
         WeekView(
             startDate: weekStartDate,
-            today: Date(),
+            today: currentDate,
             viewModel: viewModel
         )
         .background(
@@ -246,11 +262,10 @@ struct ContentView: View {
     
     private var weekStartDate: Date {
         let cal = Calendar.current
-        let today = Date()
         
         // Get the start of the current week
-        let components = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: today)
-        let currentWeekStart = cal.date(from: components) ?? today
+        let components = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: currentDate)
+        let currentWeekStart = cal.date(from: components) ?? currentDate
         
         // Add the offset in weeks
         return cal.date(byAdding: .weekOfYear, value: viewModel.monthOffset, to: currentWeekStart) ?? currentWeekStart
@@ -351,7 +366,7 @@ struct ContentView: View {
     
     private func monthDate(offsetBy offset: Int) -> Date {
         let baseOffset = viewModel.monthOffset + offset
-        return calendar.date(byAdding: .month, value: baseOffset, to: Date()) ?? Date()
+        return calendar.date(byAdding: .month, value: baseOffset, to: currentDate) ?? currentDate
     }
     
     private func deleteEvent(span: EKSpan) {
