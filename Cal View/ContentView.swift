@@ -61,8 +61,12 @@ struct ContentView: View {
             }
         }
         .frame(
-            width: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 400 : calendarWidth, 
-            height: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 500 : calendarHeight
+            minWidth: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 320 : calendarWidth,
+            idealWidth: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 400 : calendarWidth,
+            maxWidth: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 500 : calendarWidth,
+            minHeight: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 400 : calendarHeight,
+            idealHeight: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 500 : calendarHeight,
+            maxHeight: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 600 : calendarHeight
         )
         .confirmationDialog("Delete Event", isPresented: $showRecurringDeleteOptions, titleVisibility: .visible) {
             Button("Delete This Event Only", role: .destructive) {
@@ -104,6 +108,8 @@ struct ContentView: View {
                 // Calendar grid on the left
                 calendarGrid
                     .frame(width: calendarGridWidth)
+                    .padding(.leading, 12)
+                    .padding(.vertical, 12)
                 
                 // Event list on the right
                 EventListView(
@@ -114,7 +120,7 @@ struct ContentView: View {
                     showSettings: $showSettings
                 )
                 .frame(width: 340)
-                .padding(12)
+                .padding(.trailing, 12)
             }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
@@ -188,8 +194,7 @@ struct ContentView: View {
                     fourMonthsView
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
+            .padding(8)
         }
     }
     

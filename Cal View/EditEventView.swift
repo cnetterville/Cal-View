@@ -28,6 +28,8 @@ struct EditEventView: View {
     @State private var showRecurringSaveOptions: Bool = false
     @State private var showRecurringDeleteOptions: Bool = false
     @State private var showDeleteConfirmation: Bool = false
+    @State private var showTimeZonePicker: Bool = false
+    @State private var showCalendarPicker: Bool = false
     
     var body: some View {
         VStack(spacing: 0) {
@@ -79,7 +81,7 @@ struct EditEventView: View {
             // Bottom buttons
             bottomButtons
         }
-        .frame(width: 400, height: 500)
+        .frame(minWidth: 320, idealWidth: 400, maxWidth: 500, minHeight: 400, idealHeight: 500, maxHeight: 600)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
         .onAppear {
             loadEventData()
@@ -267,36 +269,13 @@ struct EditEventView: View {
                     .foregroundColor(.white)
             }
             
-            Menu {
-                // Current location
-                Button(action: { selectedTimeZone = TimeZone.current }) {
-                    HStack {
-                        Text("Current Location (\(TimeZone.current.abbreviation() ?? ""))")
-                        if selectedTimeZone == TimeZone.current {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-                
-                Divider()
-                
-                // Common time zones
-                ForEach(commonTimeZones, id: \.identifier) { tz in
-                    Button(action: { selectedTimeZone = tz }) {
-                        HStack {
-                            Text(timeZoneDisplayName(tz))
-                            if selectedTimeZone.identifier == tz.identifier {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            } label: {
+            Button(action: { showTimeZonePicker = true }) {
                 HStack {
                     Text(timeZoneDisplayName(selectedTimeZone))
                         .font(.system(size: 14))
+                        .foregroundColor(.white)
                     Spacer()
-                    Image(systemName: "chevron.up.chevron.down")
+                    Image(systemName: "chevron.right")
                         .font(.system(size: 10))
                         .foregroundColor(.gray)
                 }
@@ -313,6 +292,9 @@ struct EditEventView: View {
             }
             .buttonStyle(.plain)
             .padding(.leading, 32)
+            .sheet(isPresented: $showTimeZonePicker) {
+                TimeZonePickerView(selectedTimeZone: $selectedTimeZone)
+            }
             
             // Show time in selected time zone
             if selectedTimeZone != TimeZone.current {
@@ -343,21 +325,7 @@ struct EditEventView: View {
                     .foregroundColor(.white)
             }
             
-            Menu {
-                ForEach(viewModel.availableCalendars, id: \.calendarIdentifier) { calendar in
-                    Button(action: { selectedCalendar = calendar }) {
-                        HStack {
-                            Circle()
-                                .fill(Color(cgColor: calendar.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
-                                .frame(width: 10, height: 10)
-                            Text(calendar.title)
-                            if selectedCalendar?.calendarIdentifier == calendar.calendarIdentifier {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            } label: {
+            Button(action: { showCalendarPicker = true }) {
                 HStack {
                     if let calendar = selectedCalendar {
                         Circle()
@@ -365,13 +333,14 @@ struct EditEventView: View {
                             .frame(width: 10, height: 10)
                         Text(calendar.title)
                             .font(.system(size: 14))
+                            .foregroundColor(.white)
                     } else {
                         Text("Select Calendar")
                             .font(.system(size: 14))
                             .foregroundColor(.gray)
                     }
                     Spacer()
-                    Image(systemName: "chevron.up.chevron.down")
+                    Image(systemName: "chevron.right")
                         .font(.system(size: 10))
                         .foregroundColor(.gray)
                 }
@@ -388,6 +357,12 @@ struct EditEventView: View {
             }
             .buttonStyle(.plain)
             .padding(.leading, 32)
+            .sheet(isPresented: $showCalendarPicker) {
+                CalendarPickerView(
+                    calendars: viewModel.availableCalendars,
+                    selectedCalendar: $selectedCalendar
+                )
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

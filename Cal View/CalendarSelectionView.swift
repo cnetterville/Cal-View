@@ -21,10 +21,11 @@ struct CalendarSelectionView: View {
                 .background(Color.white.opacity(0.2))
             
             // Calendar list
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
                     // Select all/none buttons
                     controlButtons
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     
                     Divider()
                         .background(Color.white.opacity(0.1))
@@ -41,15 +42,16 @@ struct CalendarSelectionView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 16)
                     .padding(.bottom, 16)
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
             }
+            .scrollContentBackground(.hidden)
             
             // Footer
             footerView
         }
-        .frame(width: 400, height: 500)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
     }
     
@@ -116,7 +118,6 @@ struct CalendarSelectionView: View {
             
             Spacer()
         }
-        .padding(.horizontal, 16)
     }
     
     private var footerView: some View {
@@ -179,7 +180,8 @@ struct CalendarRow: View {
                     .font(.system(size: 20))
                     .foregroundColor(isSelected ? .blue : .secondary)
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: 8)
                     .fill(isSelected ? Color.blue.opacity(0.05) : Color.clear)

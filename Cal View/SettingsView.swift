@@ -180,7 +180,7 @@ struct SettingsView: View {
             }
             
         }
-        .frame(width: 400, height: 500)
+        .frame(minWidth: 320, idealWidth: 400, maxWidth: 500, minHeight: 400, idealHeight: 500, maxHeight: 600)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
     }
 }
