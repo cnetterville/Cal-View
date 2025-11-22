@@ -14,6 +14,11 @@ struct Cal_ViewApp: App {
     var body: some Scene {
         MenuBarExtra {
             ContentView()
+                .environmentObject(iconProvider)
+                .onAppear {
+                    // Refresh the icon whenever the menu opens
+                    iconProvider.refreshIcon()
+                }
         } label: {
             Image(nsImage: iconProvider.icon)
         }

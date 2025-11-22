@@ -11,6 +11,7 @@ internal import EventKit
 struct CalendarSelectionView: View {
     @ObservedObject var viewModel: CalendarViewModel
     @Binding var isPresented: Bool
+    @State private var searchText = ""
     
     var body: some View {
         VStack(spacing: 0) {
@@ -19,6 +20,41 @@ struct CalendarSelectionView: View {
             
             Divider()
                 .background(Color.white.opacity(0.2))
+            
+            // Search bar
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundColor(.secondary)
+                    .font(.system(size: 14))
+                
+                TextField("Search calendars...", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                
+                if !searchText.isEmpty {
+                    Button(action: { searchText = "" }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(.secondary)
+                            .font(.system(size: 14))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color(nsColor: .textBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.gray.opacity(0.3), lineWidth: 1)
+            )
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            
+            Divider()
+                .background(Color.white.opacity(0.1))
             
             // Calendar list
             ScrollView(showsIndicators: false) {
@@ -33,7 +69,7 @@ struct CalendarSelectionView: View {
                     
                     // Calendar items
                     LazyVStack(spacing: 8) {
-                        ForEach(viewModel.availableCalendars, id: \.calendarIdentifier) { calendar in
+                        ForEach(filteredCalendars, id: \.calendarIdentifier) { calendar in
                             CalendarRow(
                                 calendar: calendar,
                                 isSelected: viewModel.selectedCalendarIdentifiers.contains(calendar.calendarIdentifier)
@@ -53,6 +89,16 @@ struct CalendarSelectionView: View {
             footerView
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
+    }
+    
+    private var filteredCalendars: [EKCalendar] {
+        if searchText.isEmpty {
+            return viewModel.availableCalendars
+        }
+        return viewModel.availableCalendars.filter { calendar in
+            calendar.title.localizedCaseInsensitiveContains(searchText) ||
+            (calendar.source?.title.localizedCaseInsensitiveContains(searchText) ?? false)
+        }
     }
     
     private var headerView: some View {

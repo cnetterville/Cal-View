@@ -13,14 +13,17 @@ import Combine
 class MenuBarIconProvider: ObservableObject {
     @Published var icon: NSImage
     private var timer: Timer?
+    private var lastUpdateDay: Int?
     
     init() {
+        let calendar = Calendar.current
+        self.lastUpdateDay = calendar.component(.day, from: Date())
         self.icon = Self.createCalendarIcon()
         startTimer()
     }
     
     private func startTimer() {
-        // Update icon at midnight each day
+        // Check every minute if we've crossed into a new day
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.updateIcon()
@@ -31,11 +34,20 @@ class MenuBarIconProvider: ObservableObject {
     private func updateIcon() {
         let calendar = Calendar.current
         let now = Date()
+        let currentDay = calendar.component(.day, from: now)
         
         // Check if we've crossed into a new day
-        if !calendar.isDateInToday(now) {
+        if currentDay != lastUpdateDay {
+            lastUpdateDay = currentDay
             icon = Self.createCalendarIcon()
         }
+    }
+    
+    // Public method to force refresh the icon
+    func refreshIcon() {
+        let calendar = Calendar.current
+        lastUpdateDay = calendar.component(.day, from: Date())
+        icon = Self.createCalendarIcon()
     }
     
     @MainActor

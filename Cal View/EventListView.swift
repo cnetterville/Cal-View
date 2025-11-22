@@ -15,6 +15,8 @@ struct EventListView: View {
     @Binding var showEventDetail: Bool
     @Binding var showCreateEvent: Bool
     @Binding var showSettings: Bool
+    @State private var searchText = ""
+    @State private var isSearching = false
     private let calendar = Calendar.current
     
     var body: some View {
@@ -25,17 +27,22 @@ struct EventListView: View {
             Divider()
                 .background(Color.white.opacity(0.2))
             
+            // Search bar for events
+            if isSearching {
+                eventSearchBar
+            }
+            
             // Calendar filter button
             calendarFilterButton
             
             // Events list
             ScrollView {
-                if todaysEvents.isEmpty {
+                if displayedEvents.isEmpty {
                     emptyStateView
                 } else {
                     LazyVStack(spacing: 12) {
-                        ForEach(todaysEvents, id: \.eventIdentifier) { event in
-                            EventCard(event: event)
+                        ForEach(displayedEvents, id: \.eventIdentifier) { event in
+                            EventCard(event: event, showDate: isSearching)
                                 .onTapGesture {
                                     viewModel.selectedEvent = event
                                     showEventDetail = true
@@ -50,6 +57,77 @@ struct EventListView: View {
             RoundedRectangle(cornerRadius: 12)
                 .fill(Color.black.opacity(0.6))
         )
+    }
+    
+    private var eventSearchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(.secondary)
+                .font(.system(size: 14))
+            
+            TextField("Search events...", text: $searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+            
+            if !searchText.isEmpty {
+                Button(action: { searchText = "" }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                        .font(.system(size: 14))
+                }
+                .buttonStyle(.plain)
+            }
+            
+            Button(action: { 
+                isSearching = false
+                searchText = ""
+            }) {
+                Text("Cancel")
+                    .font(.system(size: 13))
+                    .foregroundColor(.blue)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.blue.opacity(0.5), lineWidth: 1.5)
+        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+    
+    private var displayedEvents: [EKEvent] {
+        if isSearching && !searchText.isEmpty {
+            return searchedEvents
+        } else if isSearching {
+            // Show all events when search is active but empty
+            return allUpcomingEvents
+        } else {
+            return todaysEvents
+        }
+    }
+    
+    private var searchedEvents: [EKEvent] {
+        viewModel.events.filter { event in
+            let titleMatch = event.title?.localizedCaseInsensitiveContains(searchText) ?? false
+            let locationMatch = event.location?.localizedCaseInsensitiveContains(searchText) ?? false
+            let notesMatch = event.notes?.localizedCaseInsensitiveContains(searchText) ?? false
+            return titleMatch || locationMatch || notesMatch
+        }
+        .sorted { $0.startDate < $1.startDate }
+    }
+    
+    private var allUpcomingEvents: [EKEvent] {
+        let now = Date()
+        return viewModel.events
+            .filter { $0.startDate >= now || $0.endDate >= now }
+            .sorted { $0.startDate < $1.startDate }
     }
     
     private var headerView: some View {
@@ -92,6 +170,27 @@ struct EventListView: View {
                 .help("Refresh calendar data")
                 
                 Spacer()
+                
+                // Search button
+                Button(action: { 
+                    withAnimation {
+                        isSearching.toggle()
+                        if !isSearching {
+                            searchText = ""
+                        }
+                    }
+                }) {
+                    Image(systemName: isSearching ? "xmark" : "magnifyingglass")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white.opacity(0.6))
+                        .padding(6)
+                        .background(
+                            Circle()
+                                .fill(isSearching ? Color.blue.opacity(0.3) : Color.white.opacity(0.05))
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Search events")
                 
                 // Settings button
                 Button(action: { showSettings = true }) {
@@ -137,11 +236,11 @@ struct EventListView: View {
             
             // Date info
             VStack(spacing: 4) {
-                Text(selectedDateString)
+                Text(isSearching ? "Search Results" : selectedDateString)
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundColor(.white)
                 
-                Text("\(todaysEvents.count) \(todaysEvents.count == 1 ? "event" : "events")")
+                Text("\(displayedEvents.count) \(displayedEvents.count == 1 ? "event" : "events")\(isSearching && !searchText.isEmpty ? " found" : "")")
                     .font(.system(size: 14, weight: .regular))
                     .foregroundColor(.gray)
             }
@@ -252,19 +351,20 @@ struct EventListView: View {
     
     private var emptyStateView: some View {
         VStack(spacing: 12) {
-            Image(systemName: "calendar.badge.clock")
+            Image(systemName: isSearching ? "magnifyingglass" : "calendar.badge.clock")
                 .font(.system(size: 48))
                 .foregroundColor(.gray.opacity(0.5))
                 .padding(.top, 40)
             
-            Text("No Events")
+            Text(isSearching ? "No Results" : "No Events")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(.white.opacity(0.7))
             
-            Text("You have no events scheduled for this day")
+            Text(isSearching ? "No events match your search" : "You have no events scheduled for this day")
                 .font(.system(size: 14))
                 .foregroundColor(.gray)
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -309,6 +409,7 @@ struct EventListView: View {
 
 struct EventCard: View {
     let event: EKEvent
+    var showDate: Bool = false
     private let calendar = Calendar.current
     
     var body: some View {
@@ -338,6 +439,13 @@ struct EventCard: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.white)
                     .lineLimit(1)
+                
+                // Show date when searching
+                if showDate {
+                    Text(dateString)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.blue)
+                }
                 
                 // Time zone indicator if different from current
                 if !event.isAllDay, let eventTimeZone = event.timeZone, eventTimeZone != TimeZone.current {
@@ -421,6 +529,23 @@ struct EventCard: View {
             return Color(cgColor: cgColor)
         }
         return .blue
+    }
+    
+    private var dateString: String {
+        let formatter = DateFormatter()
+        let cal = Calendar.current
+        
+        if cal.isDateInToday(event.startDate) {
+            return "Today"
+        } else if cal.isDateInTomorrow(event.startDate) {
+            return "Tomorrow"
+        } else if cal.isDate(event.startDate, equalTo: Date(), toGranularity: .weekOfYear) {
+            formatter.dateFormat = "EEEE"  // Day of week
+            return formatter.string(from: event.startDate)
+        } else {
+            formatter.dateFormat = "MMM d, yyyy"
+            return formatter.string(from: event.startDate)
+        }
     }
 }
 
