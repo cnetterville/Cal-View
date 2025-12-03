@@ -7,6 +7,7 @@
 
 import SwiftUI
 import AppKit
+import Combine
 internal import EventKit
 
 struct EventListView: View {
@@ -17,7 +18,11 @@ struct EventListView: View {
     @Binding var showSettings: Bool
     @State private var searchText = ""
     @State private var isSearching = false
+    @State private var currentTime = Date()
     private let calendar = Calendar.current
+    
+    // Timer to update the current time every minute
+    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
     
     var body: some View {
         VStack(spacing: 0) {
@@ -57,6 +62,10 @@ struct EventListView: View {
             RoundedRectangle(cornerRadius: 12)
                 .fill(Color.black.opacity(0.6))
         )
+        .onReceive(timer) { _ in
+            // Update current time every minute to refresh the next event banner
+            currentTime = Date()
+        }
     }
     
     private var eventSearchBar: some View {
@@ -230,7 +239,7 @@ struct EventListView: View {
             .padding(.bottom, 8)
             
             // Next upcoming event banner (if exists)
-            if let nextEvent = viewModel.nextUpcomingEvent {
+            if let nextEvent = viewModel.nextUpcomingEvent(from: currentTime) {
                 nextEventBanner(event: nextEvent)
             }
             
@@ -254,50 +263,58 @@ struct EventListView: View {
             viewModel.selectedEvent = event
             showEventDetail = true
         }) {
-            HStack(spacing: 4) {
-                // Calendar color indicator
-                RoundedRectangle(cornerRadius: 1.5)
+            HStack(spacing: 12) {
+                // Calendar color indicator - thicker and more prominent
+                RoundedRectangle(cornerRadius: 3)
                     .fill(Color(cgColor: event.calendar?.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
-                    .frame(width: 2.5, height: 96)
+                    .frame(width: 5, height: 52)
                 
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("NEXT EVENT")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundColor(.gray)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.blue)
+                        .tracking(0.5)
                     
                     Text(event.title ?? "Untitled")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.white)
                         .lineLimit(1)
-                        .padding(.top, 1)
                     
-                    Text(timeUntilString(for: event.startDate))
-                        .font(.system(size: 10))
-                        .foregroundColor(.blue)
-                        .padding(.top, 1)
+                    Text(timeUntilString(for: event.startDate, from: currentTime))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.blue.opacity(0.9))
                 }
                 
                 Spacer()
                 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundColor(.gray)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.blue.opacity(0.6))
             }
-            .frame(height: 100)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
             .background(
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(Color.blue.opacity(0.1))
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(
+                        LinearGradient(
+                            gradient: Gradient(colors: [
+                                Color.blue.opacity(0.25),
+                                Color.blue.opacity(0.15)
+                            ]),
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 5)
-                    .strokeBorder(Color.blue.opacity(0.3), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.blue.opacity(0.5), lineWidth: 1.5)
             )
+            .shadow(color: Color.blue.opacity(0.3), radius: 8, x: 0, y: 4)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
-        .padding(.bottom, 4)
+        .padding(.bottom, 8)
     }
     
     private var calendarFilterButton: some View {
@@ -380,9 +397,8 @@ struct EventListView: View {
         return formatter.string(from: viewModel.selectedDate)
     }
     
-    private func timeUntilString(for date: Date) -> String {
-        let now = Date()
-        let timeInterval = date.timeIntervalSince(now)
+    private func timeUntilString(for date: Date, from currentTime: Date) -> String {
+        let timeInterval = date.timeIntervalSince(currentTime)
         
         if timeInterval < 0 {
             return "Now"

@@ -246,9 +246,12 @@ class CalendarViewModel: ObservableObject {
     }
     
     var nextUpcomingEvent: EKEvent? {
-        let now = Date()
+        nextUpcomingEvent(from: Date())
+    }
+    
+    func nextUpcomingEvent(from currentTime: Date) -> EKEvent? {
         return events
-            .filter { $0.startDate > now }
+            .filter { $0.startDate > currentTime }
             .sorted { $0.startDate < $1.startDate }
             .first
     }
