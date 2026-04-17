@@ -517,21 +517,6 @@ struct EditEventView: View {
     
     // MARK: - Time Zone Helpers
     
-    private var commonTimeZones: [TimeZone] {
-        let identifiers = [
-            "America/Los_Angeles",  // PT
-            "America/Denver",       // MT
-            "America/Chicago",      // CT
-            "America/New_York",     // ET
-            "Europe/London",        // GMT
-            "Europe/Paris",         // CET
-            "Asia/Tokyo",           // JST
-            "Asia/Shanghai",        // CST
-            "Australia/Sydney"      // AEST
-        ]
-        return identifiers.compactMap { TimeZone(identifier: $0) }
-    }
-    
     private func timeZoneDisplayName(_ timeZone: TimeZone) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = timeZone

@@ -12,6 +12,7 @@ struct WeekView: View {
     let startDate: Date
     let today: Date
     @ObservedObject var viewModel: CalendarViewModel
+    let onEventTapped: () -> Void
     
     private let calendar = Calendar.current
     
@@ -46,11 +47,11 @@ struct WeekView: View {
                     
                     Text("\(calendar.component(.day, from: date))")
                         .font(.system(size: 16, weight: isToday ? .bold : .medium))
-                        .foregroundColor(isToday ? .blue : .white)
+                        .foregroundColor(isToday ? .green : .white)
                         .frame(width: 32, height: 32)
                         .background(
                             Circle()
-                                .fill(isToday ? Color.blue.opacity(0.2) : Color.clear)
+                                .fill(isToday ? Color.green.opacity(0.2) : Color.clear)
                         )
                 }
                 .frame(maxWidth: .infinity)
@@ -69,14 +70,7 @@ struct WeekView: View {
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(dayEvents, id: \.eventIdentifier) { event in
-                        EventPill(event: event, viewModel: viewModel)
-                    }
-                    
-                    if dayEvents.isEmpty {
-                        Text("No events")
-                            .font(.system(size: 11))
-                            .foregroundColor(.gray)
-                            .padding(.vertical, 20)
+                        EventPill(event: event, viewModel: viewModel, onTapped: onEventTapped)
                     }
                 }
                 .padding(.vertical, 8)
@@ -84,7 +78,7 @@ struct WeekView: View {
             .frame(maxWidth: .infinity)
             .background(
                 Rectangle()
-                    .fill(isToday ? Color.blue.opacity(0.05) : Color.clear)
+                    .fill(isToday ? Color.green.opacity(0.05) : Color.clear)
             )
         }
         .frame(maxWidth: .infinity)
@@ -94,10 +88,14 @@ struct WeekView: View {
         )
     }
     
+    private static let weekdayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEE"
+        return f
+    }()
+
     private func weekdayName(for date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEE"
-        return formatter.string(from: date)
+        Self.weekdayFormatter.string(from: date)
     }
     
     private func eventsForDate(_ date: Date) -> [EKEvent] {
@@ -112,10 +110,13 @@ struct WeekView: View {
 struct EventPill: View {
     let event: EKEvent
     @ObservedObject var viewModel: CalendarViewModel
+    let onTapped: () -> Void
+    @State private var isHovered = false
     
     var body: some View {
         Button(action: {
             viewModel.selectedEvent = event
+            onTapped()
         }) {
             VStack(alignment: .leading, spacing: 2) {
                 if !event.isAllDay {
@@ -134,17 +135,22 @@ struct EventPill: View {
             .padding(.vertical, 4)
             .background(
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(calendarColor.opacity(0.8))
+                    .fill(calendarColor.opacity(isHovered ? 1.0 : 0.8))
             )
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 4)
+        .onHover { isHovered = $0 }
     }
     
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.timeStyle = .short
+        return f
+    }()
+
     private var timeString: String {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter.string(from: event.startDate)
+        Self.timeFormatter.string(from: event.startDate)
     }
     
     private var calendarColor: Color {
@@ -159,6 +165,7 @@ struct EventPill: View {
     WeekView(
         startDate: Date(),
         today: Date(),
-        viewModel: CalendarViewModel()
+        viewModel: CalendarViewModel(),
+        onEventTapped: {}
     )
 }

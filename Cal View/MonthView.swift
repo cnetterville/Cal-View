@@ -53,10 +53,14 @@ struct MonthView: View {
         .padding(.horizontal, 12)
     }
     
+    private static let monthYearFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMMM, yyyy"
+        return f
+    }()
+
     private var monthYearString: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMMM, yyyy"
-        return formatter.string(from: month)
+        Self.monthYearFormatter.string(from: month)
     }
     
     private var weekdaySymbols: [String] {

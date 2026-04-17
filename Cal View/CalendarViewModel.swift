@@ -11,8 +11,8 @@ import SwiftUI
 import Combine
 
 enum CalendarViewMode: String, CaseIterable {
-    case oneMonth = "1 Month"
-    case fourMonths = "4 Months"
+    case oneMonth = "Month"
+    case fourMonths = "4 Mo"
     case week = "Week"
 }
 
@@ -30,7 +30,6 @@ class CalendarViewModel: ObservableObject {
     
     private let eventStore = EKEventStore()
     private let selectedCalendarsKey = "selectedCalendarIdentifiers"
-    private var cancellables = Set<AnyCancellable>()
     
     // Public accessor for event store (needed for editing/deleting events)
     var store: EKEventStore {
@@ -250,9 +249,8 @@ class CalendarViewModel: ObservableObject {
     }
     
     func nextUpcomingEvent(from currentTime: Date) -> EKEvent? {
-        return events
+        events
             .filter { $0.startDate > currentTime }
-            .sorted { $0.startDate < $1.startDate }
-            .first
+            .min(by: { $0.startDate < $1.startDate })
     }
 }

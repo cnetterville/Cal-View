@@ -19,6 +19,7 @@ struct EventListView: View {
     @State private var searchText = ""
     @State private var isSearching = false
     @State private var currentTime = Date()
+    @State private var refreshRotation: Double = 0
     private let calendar = Calendar.current
     
     // Timer to update the current time every minute
@@ -161,14 +162,16 @@ struct EventListView: View {
                 .buttonStyle(.plain)
                 
                 // Refresh button
-                Button(action: { 
-                    withAnimation {
-                        viewModel.refreshEvents()
+                Button(action: {
+                    withAnimation(.linear(duration: 0.5)) {
+                        refreshRotation += 360
                     }
+                    viewModel.refreshEvents()
                 }) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.white.opacity(0.6))
+                        .rotationEffect(.degrees(refreshRotation))
                         .padding(6)
                         .background(
                             Circle()
@@ -214,32 +217,14 @@ struct EventListView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Settings")
-                
-                Button(action: {
-                    NSApplication.shared.terminate(nil)
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "power")
-                            .font(.system(size: 11, weight: .medium))
-                        Text("Quit")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundColor(.white.opacity(0.6))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.white.opacity(0.05))
-                    )
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 8)
             
-            // Next upcoming event banner (if exists)
-            if let nextEvent = viewModel.nextUpcomingEvent(from: currentTime) {
+            // Next upcoming event banner (only when viewing today, not when browsing or searching)
+            if !isSearching, calendar.isDateInToday(viewModel.selectedDate),
+               let nextEvent = viewModel.nextUpcomingEvent(from: currentTime) {
                 nextEventBanner(event: nextEvent)
             }
             
@@ -391,10 +376,14 @@ struct EventListView: View {
             .sorted { $0.startDate < $1.startDate }
     }
     
+    private static let selectedDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE, MMMM d"
+        return f
+    }()
+
     private var selectedDateString: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE, MMMM d"
-        return formatter.string(from: viewModel.selectedDate)
+        Self.selectedDateFormatter.string(from: viewModel.selectedDate)
     }
     
     private func timeUntilString(for date: Date, from currentTime: Date) -> String {
@@ -426,7 +415,33 @@ struct EventListView: View {
 struct EventCard: View {
     let event: EKEvent
     var showDate: Bool = false
+    @State private var isHovered = false
     private let calendar = Calendar.current
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.timeStyle = .short
+        return f
+    }()
+
+    private static let localTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.timeZone = .current
+        f.timeStyle = .short
+        return f
+    }()
+
+    private static let weekdayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE"
+        return f
+    }()
+
+    private static let shortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d, yyyy"
+        return f
+    }()
     
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -454,7 +469,8 @@ struct EventCard: View {
                 Text(event.title ?? "Untitled Event")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.white)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 
                 // Show date when searching
                 if showDate {
@@ -501,29 +517,21 @@ struct EventCard: View {
         .padding(8)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(0.05))
+                .fill(Color.white.opacity(isHovered ? 0.10 : 0.05))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                .strokeBorder(Color.white.opacity(isHovered ? 0.2 : 0.1), lineWidth: 1)
         )
+        .onHover { isHovered = $0 }
     }
     
     private var timeInCurrentTimeZone: String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone.current
-        formatter.timeStyle = .short
-        return formatter.string(from: event.startDate)
+        Self.localTimeFormatter.string(from: event.startDate)
     }
-    
+
     private var timeString: String {
-        if event.isAllDay {
-            return "All Day"
-        }
-        
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter.string(from: event.startDate)
+        event.isAllDay ? "All Day" : Self.timeFormatter.string(from: event.startDate)
     }
     
     private var durationString: String {
@@ -548,20 +556,12 @@ struct EventCard: View {
     }
     
     private var dateString: String {
-        let formatter = DateFormatter()
-        let cal = Calendar.current
-        
-        if cal.isDateInToday(event.startDate) {
-            return "Today"
-        } else if cal.isDateInTomorrow(event.startDate) {
-            return "Tomorrow"
-        } else if cal.isDate(event.startDate, equalTo: Date(), toGranularity: .weekOfYear) {
-            formatter.dateFormat = "EEEE"  // Day of week
-            return formatter.string(from: event.startDate)
-        } else {
-            formatter.dateFormat = "MMM d, yyyy"
-            return formatter.string(from: event.startDate)
+        if calendar.isDateInToday(event.startDate) { return "Today" }
+        if calendar.isDateInTomorrow(event.startDate) { return "Tomorrow" }
+        if calendar.isDate(event.startDate, equalTo: Date(), toGranularity: .weekOfYear) {
+            return Self.weekdayFormatter.string(from: event.startDate)
         }
+        return Self.shortDateFormatter.string(from: event.startDate)
     }
 }
 

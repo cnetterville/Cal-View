@@ -22,7 +22,6 @@ struct ContentView: View {
     @State private var deleteSpan: EKSpan = .thisEvent
     @State private var currentDate = Date() // Track the current date dynamically
     private let calendar = Calendar.current
-    private let eventStore = EKEventStore()
     
     var body: some View {
         Group {
@@ -33,11 +32,13 @@ struct ContentView: View {
                     appSettings: appSettings,
                     isPresented: $showSettings
                 )
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .center)))
             } else if showCreateEvent {
                 CreateEventView(
                     viewModel: viewModel,
                     isPresented: $showCreateEvent
                 )
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .center)))
             } else if showEventDetail, let event = viewModel.selectedEvent {
                 EventDetailView(
                     event: event,
@@ -52,13 +53,16 @@ struct ContentView: View {
                         }
                     }
                 )
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .center)))
             } else if showCalendarSelection {
                 CalendarSelectionView(
                     viewModel: viewModel,
                     isPresented: $showCalendarSelection
                 )
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .center)))
             } else {
                 mainView
+                    .transition(.opacity)
             }
         }
         .frame(
@@ -69,6 +73,10 @@ struct ContentView: View {
             idealHeight: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 500 : calendarHeight,
             maxHeight: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 600 : calendarHeight
         )
+        .animation(.easeInOut(duration: 0.2), value: showSettings)
+        .animation(.easeInOut(duration: 0.2), value: showCreateEvent)
+        .animation(.easeInOut(duration: 0.2), value: showEventDetail)
+        .animation(.easeInOut(duration: 0.2), value: showCalendarSelection)
         .confirmationDialog("Delete Event", isPresented: $showRecurringDeleteOptions, titleVisibility: .visible) {
             Button("Delete This Event Only", role: .destructive) {
                 deleteEvent(span: .thisEvent)
@@ -220,14 +228,23 @@ struct ContentView: View {
             GridItem(.flexible(), spacing: 0)
         ], spacing: 0) {
             ForEach(0..<4, id: \.self) { index in
+                let month = monthDate(offsetBy: index)
+                let isCurrentMonth = calendar.isDate(month, equalTo: currentDate, toGranularity: .month)
                 MonthView(
-                    month: monthDate(offsetBy: index),
+                    month: month,
                     today: currentDate,
                     viewModel: viewModel
                 )
                 .background(
                     RoundedRectangle(cornerRadius: 10)
-                        .fill(Color.black.opacity(0.6))
+                        .fill(isCurrentMonth ? Color.black.opacity(0.45) : Color.black.opacity(0.65))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(
+                            isCurrentMonth ? Color.white.opacity(0.18) : Color.white.opacity(0.07),
+                            lineWidth: 1
+                        )
                 )
                 .padding(6)
             }
@@ -251,7 +268,8 @@ struct ContentView: View {
         WeekView(
             startDate: weekStartDate,
             today: currentDate,
-            viewModel: viewModel
+            viewModel: viewModel,
+            onEventTapped: { showEventDetail = true }
         )
         .background(
             RoundedRectangle(cornerRadius: 10)
@@ -326,7 +344,7 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 240)
+            .frame(width: 200)
             .fixedSize()
             
             // Reset button positioned on the right
@@ -373,7 +391,7 @@ struct ContentView: View {
         guard let event = eventToDelete else { return }
         
         do {
-            try eventStore.remove(event, span: span)
+            try viewModel.store.remove(event, span: span, commit: true)
             viewModel.refreshEvents()
             
             // Close the detail view after deletion

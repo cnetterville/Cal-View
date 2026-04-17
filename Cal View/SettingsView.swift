@@ -175,6 +175,29 @@ struct SettingsView: View {
                         .foregroundColor(.white.opacity(0.4))
                 }
                 .padding(.top, 8)
+                
+                // Quit button
+                Button(action: { NSApplication.shared.terminate(nil) }) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "power")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Quit Cal View")
+                            .font(.system(size: 14, weight: .medium))
+                    }
+                    .foregroundColor(.red.opacity(0.8))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(Color.red.opacity(0.08))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(Color.red.opacity(0.2), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
             }
             .padding(20)
             }

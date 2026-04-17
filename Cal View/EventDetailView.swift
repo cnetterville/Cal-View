@@ -425,11 +425,27 @@ struct EventDetailView: View {
         }
     }
     
+    private static let localTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.timeZone = .current
+        f.timeStyle = .short
+        return f
+    }()
+
+    private static let fullDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .full
+        return f
+    }()
+
+    private static let shortTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.timeStyle = .short
+        return f
+    }()
+
     private var timeInCurrentTimeZone: String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone.current
-        formatter.timeStyle = .short
-        return formatter.string(from: event.startDate)
+        Self.localTimeFormatter.string(from: event.startDate)
     }
     
     private var calendarColor: Color {
@@ -440,19 +456,11 @@ struct EventDetailView: View {
     }
     
     private var dateString: String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .full
-        return formatter.string(from: event.startDate)
+        Self.fullDateFormatter.string(from: event.startDate)
     }
     
     private var timeRangeString: String {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        
-        let start = formatter.string(from: event.startDate)
-        let end = formatter.string(from: event.endDate)
-        
-        return "\(start) - \(end)"
+        "\(Self.shortTimeFormatter.string(from: event.startDate)) - \(Self.shortTimeFormatter.string(from: event.endDate))"
     }
     
     private func openInMaps(location: String) {

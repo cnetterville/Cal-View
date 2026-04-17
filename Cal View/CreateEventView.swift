@@ -26,7 +26,6 @@ struct CreateEventView: View {
     @State private var showTimeZonePicker: Bool = false
     @State private var showCalendarPicker: Bool = false
     
-    private let eventStore = EKEventStore()
     private let appSettings = AppSettings.shared
     
     var body: some View {
@@ -376,7 +375,7 @@ struct CreateEventView: View {
             return
         }
         
-        let event = EKEvent(eventStore: eventStore)
+        let event = EKEvent(eventStore: viewModel.store)
         event.title = title
         event.calendar = calendar
         event.isAllDay = isAllDay
@@ -392,19 +391,12 @@ struct CreateEventView: View {
             event.endDate = endDate
         }
         
-        if !location.isEmpty {
-            event.location = location
-        }
-        
-        if !notes.isEmpty {
-            event.notes = notes
-        }
+        event.location = location.isEmpty ? nil : location
+        event.notes = notes.isEmpty ? nil : notes
         
         do {
-            try eventStore.save(event, span: .thisEvent)
-            
-            // Reload events in view model
-            viewModel.loadEvents()
+            try viewModel.store.save(event, span: .thisEvent, commit: true)
+            viewModel.refreshEvents()
             
             // Close the view
             isPresented = false
@@ -415,21 +407,6 @@ struct CreateEventView: View {
     }
     
     // MARK: - Time Zone Helpers
-    
-    private var commonTimeZones: [TimeZone] {
-        let identifiers = [
-            "America/Los_Angeles",  // PT
-            "America/Denver",       // MT
-            "America/Chicago",      // CT
-            "America/New_York",     // ET
-            "Europe/London",        // GMT
-            "Europe/Paris",         // CET
-            "Asia/Tokyo",           // JST
-            "Asia/Shanghai",        // CST
-            "Australia/Sydney"      // AEST
-        ]
-        return identifiers.compactMap { TimeZone(identifier: $0) }
-    }
     
     private func timeZoneDisplayName(_ timeZone: TimeZone) -> String {
         let formatter = DateFormatter()
