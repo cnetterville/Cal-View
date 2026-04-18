@@ -6,9 +6,14 @@
 //
 
 import SwiftUI
+import AppKit
 internal import EventKit
 
 struct ContentView: View {
+    /// Available horizontal space from the menu bar icon to the screen's right edge.
+    /// Supplied by Cal_ViewApp via IconPositionReader so the first frame is sized correctly.
+    var menuBarAvailableWidth: CGFloat = 1200
+
     @StateObject private var viewModel = CalendarViewModel()
     @StateObject private var launchAtLoginManager = LaunchAtLoginManager()
     @StateObject private var appSettings = AppSettings.shared
@@ -77,6 +82,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.2), value: showCreateEvent)
         .animation(.easeInOut(duration: 0.2), value: showEventDetail)
         .animation(.easeInOut(duration: 0.2), value: showCalendarSelection)
+        .background(WindowConfigurator())
         .confirmationDialog("Delete Event", isPresented: $showRecurringDeleteOptions, titleVisibility: .visible) {
             Button("Delete This Event Only", role: .destructive) {
                 deleteEvent(span: .thisEvent)
@@ -151,31 +157,33 @@ struct ContentView: View {
     }
     
     // MARK: - Layout Helpers
-    
+
+    /// Visible screen area accounting for menu bar and Dock.
+    private var screenBounds: CGSize {
+        NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
+    }
+
     private var calendarWidth: CGFloat {
         calendarGridWidth + 340
     }
-    
+
     private var calendarHeight: CGFloat {
+        let desired: CGFloat
         switch viewModel.viewMode {
-        case .week:
-            return 400
-        case .oneMonth:
-            return 550
-        case .fourMonths:
-            return 700
+        case .week:        desired = 400
+        case .oneMonth:    desired = 550
+        case .fourMonths:  desired = 700
         }
+        // Leave 60pt buffer so the popover never touches the screen edge
+        return min(desired, screenBounds.height - 60)
     }
-    
+
     private var calendarGridWidth: CGFloat {
-        switch viewModel.viewMode {
-        case .week:
-            return 680
-        case .oneMonth:
-            return 680
-        case .fourMonths:
-            return 680
-        }
+        // menuBarAvailableWidth is measured from the icon's screen position in Cal_ViewApp,
+        // so it accurately reflects how much horizontal space the popover can use.
+        // 340pt event list + 12pt leading pad + 12pt trailing pad + 20pt safety margin
+        let reserved: CGFloat = 384
+        return min(680, max(280, menuBarAvailableWidth - reserved))
     }
     
     private var authorizationView: some View {
@@ -207,18 +215,21 @@ struct ContentView: View {
             // Navigation bar
             navigationBar
             
-            // Calendar content based on view mode
-            Group {
-                switch viewModel.viewMode {
-                case .week:
-                    weekView
-                case .oneMonth:
-                    singleMonthView
-                case .fourMonths:
-                    fourMonthsView
+            // Calendar content — scrollable so content is always reachable
+            // on screens where the popover height is capped
+            ScrollView(.vertical, showsIndicators: false) {
+                Group {
+                    switch viewModel.viewMode {
+                    case .week:
+                        weekView
+                    case .oneMonth:
+                        singleMonthView
+                    case .fourMonths:
+                        fourMonthsView
+                    }
                 }
+                .padding(8)
             }
-            .padding(8)
         }
     }
     
@@ -401,6 +412,63 @@ struct ContentView: View {
             }
         } catch {
             print("Failed to delete event: \(error)")
+        }
+    }
+}
+
+/// Makes the menu bar popover window draggable and persists its position across opens.
+/// Embedded as a background view so it can access the hosting NSWindow via AppKit.
+private struct WindowConfigurator: NSViewRepresentable {
+    private static let positionKey = "calViewWindowOrigin"
+
+    class Coordinator: NSObject {
+        var configuredWindow: NSWindow?
+        var moveObserver: NSObjectProtocol?
+
+        deinit {
+            if let obs = moveObserver { NotificationCenter.default.removeObserver(obs) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            guard let window = nsView.window,
+                  window !== context.coordinator.configuredWindow else { return }
+
+            context.coordinator.configuredWindow = window
+
+            // Remove any observer tied to a previous window instance
+            if let obs = context.coordinator.moveObserver {
+                NotificationCenter.default.removeObserver(obs)
+            }
+
+            // Let the user drag the window by its background
+            window.isMovableByWindowBackground = true
+
+            // Restore previously saved position if it's still on a visible screen
+            if let str = UserDefaults.standard.string(forKey: Self.positionKey) {
+                let origin = NSPointFromString(str)
+                let onScreen = NSScreen.screens.contains { $0.visibleFrame.contains(origin) }
+                if onScreen {
+                    window.setFrameOrigin(origin)
+                }
+            }
+
+            // Persist the position whenever the user moves the window
+            context.coordinator.moveObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didMoveNotification,
+                object: window,
+                queue: .main
+            ) { [weak window] _ in
+                guard let window else { return }
+                UserDefaults.standard.set(
+                    NSStringFromPoint(window.frame.origin),
+                    forKey: Self.positionKey
+                )
+            }
         }
     }
 }
