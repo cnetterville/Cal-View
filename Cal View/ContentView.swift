@@ -424,10 +424,20 @@ private struct WindowConfigurator: NSViewRepresentable {
     class Coordinator: NSObject {
         var configuredWindow: NSWindow?
         var moveObserver: NSObjectProtocol?
+        var becomeKeyObserver: NSObjectProtocol?
+        var saveTimer: Timer?
 
-        deinit {
-            if let obs = moveObserver { NotificationCenter.default.removeObserver(obs) }
+        func removeObservers() {
+            [moveObserver, becomeKeyObserver].compactMap { $0 }.forEach {
+                NotificationCenter.default.removeObserver($0)
+            }
+            moveObserver = nil
+            becomeKeyObserver = nil
+            saveTimer?.invalidate()
+            saveTimer = nil
         }
+
+        deinit { removeObservers() }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -439,36 +449,56 @@ private struct WindowConfigurator: NSViewRepresentable {
                   window !== context.coordinator.configuredWindow else { return }
 
             context.coordinator.configuredWindow = window
-
-            // Remove any observer tied to a previous window instance
-            if let obs = context.coordinator.moveObserver {
-                NotificationCenter.default.removeObserver(obs)
-            }
+            context.coordinator.removeObservers()
 
             // Let the user drag the window by its background
             window.isMovableByWindowBackground = true
 
-            // Restore previously saved position if it's still on a visible screen
-            if let str = UserDefaults.standard.string(forKey: Self.positionKey) {
-                let origin = NSPointFromString(str)
-                let onScreen = NSScreen.screens.contains { $0.visibleFrame.contains(origin) }
-                if onScreen {
-                    window.setFrameOrigin(origin)
-                }
-            }
-
-            // Persist the position whenever the user moves the window
-            context.coordinator.moveObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didMoveNotification,
+            // MenuBarExtra resets the window position to below the icon on every open.
+            // Observe didBecomeKey and override after the system finishes placing it.
+            context.coordinator.becomeKeyObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification,
                 object: window,
                 queue: .main
             ) { [weak window] _ in
                 guard let window else { return }
-                UserDefaults.standard.set(
-                    NSStringFromPoint(window.frame.origin),
-                    forKey: Self.positionKey
-                )
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    Self.restorePosition(for: window)
+                }
             }
+
+            // Debounce position saves: only persist to UserDefaults 500 ms after the
+            // last move event. This way the system-initiated placement (on open) queues
+            // a save, but our restore move fires ~50 ms later and resets the timer —
+            // so only the restored (correct) position is ultimately written.
+            let coordinator = context.coordinator
+            context.coordinator.moveObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didMoveNotification,
+                object: window,
+                queue: .main
+            ) { [weak window, weak coordinator] _ in
+                guard let window, let coordinator else { return }
+                coordinator.saveTimer?.invalidate()
+                coordinator.saveTimer = Timer.scheduledTimer(
+                    withTimeInterval: 0.5,
+                    repeats: false
+                ) { [weak window] _ in
+                    guard let window else { return }
+                    UserDefaults.standard.set(
+                        NSStringFromPoint(window.frame.origin),
+                        forKey: Self.positionKey
+                    )
+                }
+            }
+        }
+    }
+
+    private static func restorePosition(for window: NSWindow) {
+        guard let str = UserDefaults.standard.string(forKey: positionKey) else { return }
+        let origin = NSPointFromString(str)
+        let onScreen = NSScreen.screens.contains { $0.visibleFrame.contains(origin) }
+        if onScreen {
+            window.setFrameOrigin(origin)
         }
     }
 }
