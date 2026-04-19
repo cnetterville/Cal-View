@@ -10,10 +10,6 @@ import AppKit
 internal import EventKit
 
 struct ContentView: View {
-    /// Available horizontal space from the menu bar icon to the screen's right edge.
-    /// Supplied by Cal_ViewApp via IconPositionReader so the first frame is sized correctly.
-    var menuBarAvailableWidth: CGFloat = 1200
-
     @StateObject private var viewModel = CalendarViewModel()
     @StateObject private var launchAtLoginManager = LaunchAtLoginManager()
     @StateObject private var appSettings = AppSettings.shared
@@ -82,7 +78,6 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.2), value: showCreateEvent)
         .animation(.easeInOut(duration: 0.2), value: showEventDetail)
         .animation(.easeInOut(duration: 0.2), value: showCalendarSelection)
-        .background(WindowConfigurator())
         .confirmationDialog("Delete Event", isPresented: $showRecurringDeleteOptions, titleVisibility: .visible) {
             Button("Delete This Event Only", role: .destructive) {
                 deleteEvent(span: .thisEvent)
@@ -178,13 +173,7 @@ struct ContentView: View {
         return min(desired, screenBounds.height - 60)
     }
 
-    private var calendarGridWidth: CGFloat {
-        // menuBarAvailableWidth is measured from the icon's screen position in Cal_ViewApp,
-        // so it accurately reflects how much horizontal space the popover can use.
-        // 340pt event list + 12pt leading pad + 12pt trailing pad + 20pt safety margin
-        let reserved: CGFloat = 384
-        return min(680, max(280, menuBarAvailableWidth - reserved))
-    }
+    private var calendarGridWidth: CGFloat { 680 }
     
     private var authorizationView: some View {
         VStack(spacing: 16) {
@@ -412,93 +401,6 @@ struct ContentView: View {
             }
         } catch {
             print("Failed to delete event: \(error)")
-        }
-    }
-}
-
-/// Makes the menu bar popover window draggable and persists its position across opens.
-/// Embedded as a background view so it can access the hosting NSWindow via AppKit.
-private struct WindowConfigurator: NSViewRepresentable {
-    private static let positionKey = "calViewWindowOrigin"
-
-    class Coordinator: NSObject {
-        var configuredWindow: NSWindow?
-        var moveObserver: NSObjectProtocol?
-        var becomeKeyObserver: NSObjectProtocol?
-        var saveTimer: Timer?
-
-        func removeObservers() {
-            [moveObserver, becomeKeyObserver].compactMap { $0 }.forEach {
-                NotificationCenter.default.removeObserver($0)
-            }
-            moveObserver = nil
-            becomeKeyObserver = nil
-            saveTimer?.invalidate()
-            saveTimer = nil
-        }
-
-        deinit { removeObservers() }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> NSView { NSView() }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async {
-            guard let window = nsView.window,
-                  window !== context.coordinator.configuredWindow else { return }
-
-            context.coordinator.configuredWindow = window
-            context.coordinator.removeObservers()
-
-            // Let the user drag the window by its background
-            window.isMovableByWindowBackground = true
-
-            // MenuBarExtra resets the window position to below the icon on every open.
-            // Observe didBecomeKey and override after the system finishes placing it.
-            context.coordinator.becomeKeyObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didBecomeKeyNotification,
-                object: window,
-                queue: .main
-            ) { [weak window] _ in
-                guard let window else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    Self.restorePosition(for: window)
-                }
-            }
-
-            // Debounce position saves: only persist to UserDefaults 500 ms after the
-            // last move event. This way the system-initiated placement (on open) queues
-            // a save, but our restore move fires ~50 ms later and resets the timer —
-            // so only the restored (correct) position is ultimately written.
-            let coordinator = context.coordinator
-            context.coordinator.moveObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didMoveNotification,
-                object: window,
-                queue: .main
-            ) { [weak window, weak coordinator] _ in
-                guard let window, let coordinator else { return }
-                coordinator.saveTimer?.invalidate()
-                coordinator.saveTimer = Timer.scheduledTimer(
-                    withTimeInterval: 0.5,
-                    repeats: false
-                ) { [weak window] _ in
-                    guard let window else { return }
-                    UserDefaults.standard.set(
-                        NSStringFromPoint(window.frame.origin),
-                        forKey: Self.positionKey
-                    )
-                }
-            }
-        }
-    }
-
-    private static func restorePosition(for window: NSWindow) {
-        guard let str = UserDefaults.standard.string(forKey: positionKey) else { return }
-        let origin = NSPointFromString(str)
-        let onScreen = NSScreen.screens.contains { $0.visibleFrame.contains(origin) }
-        if onScreen {
-            window.setFrameOrigin(origin)
         }
     }
 }
