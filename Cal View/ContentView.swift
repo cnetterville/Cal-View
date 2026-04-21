@@ -108,20 +108,19 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            // Update current date whenever the view appears
+            // Update current date on first appearance
+            updateCurrentDate()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.willShowNotification)) { _ in
+            // Reset to today every time the popover opens
             updateCurrentDate()
         }
     }
     
     private func updateCurrentDate() {
         currentDate = Date()
-        // Also reset to today if we're on a different day
-        if viewModel.monthOffset == 0 {
-            // Only update selectedDate if it's not the same day as today
-            if !calendar.isDate(viewModel.selectedDate, inSameDayAs: currentDate) {
-                viewModel.selectedDate = currentDate
-            }
-        }
+        viewModel.selectedDate = currentDate
+        viewModel.monthOffset = 0
     }
     
     private var mainView: some View {
