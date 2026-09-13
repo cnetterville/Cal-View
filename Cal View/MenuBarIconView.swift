@@ -14,44 +14,68 @@ class MenuBarIconProvider: ObservableObject {
     @Published var icon: NSImage
     private var timer: Timer?
     private var lastUpdateDay: Int?
-    
+
+    // Count of today's events that haven't ended yet, shown as the number on
+    // the icon instead of the day-of-month. Kept in sync with a
+    // CalendarViewModel via observeEvents(from:), and recomputed every minute
+    // since an event ending changes this count without any calendar-database
+    // change to notify about.
+    private var remainingEventsToday: Int = 0
+    private weak var observedViewModel: CalendarViewModel?
+    private var eventsCancellable: AnyCancellable?
+
     init() {
         let calendar = Calendar.current
         self.lastUpdateDay = calendar.component(.day, from: Date())
-        self.icon = Self.createCalendarIcon()
+        self.icon = Self.createCalendarIcon(remainingEventsToday: 0)
         startTimer()
     }
-    
+
     private func startTimer() {
-        // Check every minute if we've crossed into a new day
+        // Recompute every minute — this keeps the remaining-events count
+        // accurate as events end throughout the day, and also catches
+        // midnight rollover.
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.updateIcon()
             }
         }
     }
-    
+
     private func updateIcon() {
         let calendar = Calendar.current
-        let now = Date()
-        let currentDay = calendar.component(.day, from: now)
-        
-        // Check if we've crossed into a new day
-        if currentDay != lastUpdateDay {
-            lastUpdateDay = currentDay
-            icon = Self.createCalendarIcon()
-        }
+        lastUpdateDay = calendar.component(.day, from: Date())
+        refreshRemainingEvents()
     }
-    
+
+    /// Starts watching `viewModel`'s events so the icon's number reflects how
+    /// many of today's events haven't ended yet — a signal visible without
+    /// opening the popover.
+    func observeEvents(from viewModel: CalendarViewModel) {
+        observedViewModel = viewModel
+        eventsCancellable = viewModel.$events
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshRemainingEvents()
+            }
+        refreshRemainingEvents()
+    }
+
+    private func refreshRemainingEvents() {
+        let now = Date()
+        remainingEventsToday = observedViewModel?.remainingEventsCount(on: now, from: now) ?? 0
+        icon = Self.createCalendarIcon(remainingEventsToday: remainingEventsToday)
+    }
+
     // Public method to force refresh the icon
     func refreshIcon() {
         let calendar = Calendar.current
         lastUpdateDay = calendar.component(.day, from: Date())
-        icon = Self.createCalendarIcon()
+        refreshRemainingEvents()
     }
-    
+
     @MainActor
-    static func createCalendarIcon() -> NSImage {
+    static func createCalendarIcon(remainingEventsToday: Int = 0) -> NSImage {
         let size = NSSize(width: 22, height: 22)
         let image = NSImage(size: size)
         
@@ -60,11 +84,10 @@ class MenuBarIconProvider: ObservableObject {
         let context = NSGraphicsContext.current?.cgContext
         context?.saveGState()
         
-        // Get current day
-        let calendar = Calendar.current
-        let day = calendar.component(.day, from: Date())
-        let dayString = "\(day)"
-        
+        // Number of today's events that haven't ended yet, shown instead of
+        // the date. Capped at a single "9+" so it always fits the tile.
+        let countString = remainingEventsToday > 9 ? "9+" : "\(remainingEventsToday)"
+
         // Draw red background with rounded corners
         let rect = NSRect(origin: .zero, size: size)
         let cornerRadius: CGFloat = 4
@@ -125,27 +148,27 @@ class MenuBarIconProvider: ObservableObject {
             highlightPath.fill()
         }
         
-        // Draw day number
+        // Draw the remaining-events count
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.alignment = .center
-        
-        let fontSize: CGFloat = dayString.count > 1 ? 11 : 13
+
+        let fontSize: CGFloat = countString.count > 1 ? 11 : 13
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .bold),
             .foregroundColor: NSColor.white,
             .paragraphStyle: paragraphStyle
         ]
-        
-        let textSize = dayString.size(withAttributes: attributes)
+
+        let textSize = countString.size(withAttributes: attributes)
         let textRect = NSRect(
             x: (size.width - textSize.width) / 2,
             y: (size.height - textSize.height) / 2 - 1.5,
             width: textSize.width,
             height: textSize.height
         )
-        
-        dayString.draw(in: textRect, withAttributes: attributes)
-        
+
+        countString.draw(in: textRect, withAttributes: attributes)
+
         // Draw subtle shadow for depth
         context?.restoreGState()
         

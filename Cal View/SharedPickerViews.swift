@@ -226,19 +226,19 @@ struct CalendarPickerRow: View {
     let calendar: EKCalendar
     let isSelected: Bool
     let action: () -> Void
-    
+
     var body: some View {
         Button(action: action) {
             HStack {
                 Circle()
                     .fill(Color(cgColor: calendar.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
                     .frame(width: 12, height: 12)
-                
+
                 Text(calendar.title)
                     .foregroundColor(.primary)
-                
+
                 Spacer()
-                
+
                 if isSelected {
                     Image(systemName: "checkmark")
                         .foregroundColor(.blue)
@@ -251,5 +251,87 @@ struct CalendarPickerRow: View {
         }
         .buttonStyle(.plain)
         .background(isSelected ? Color.blue.opacity(0.1) : Color.clear)
+    }
+}
+
+// MARK: - Month/Year Picker Sheet
+
+/// Lets you jump straight to any month/year (from tapping a month header)
+/// instead of paging forward/back one month at a time.
+struct MonthYearPickerView: View {
+    @Environment(\.dismiss) private var dismiss
+    let initialDate: Date
+    let onSelect: (_ year: Int, _ month: Int) -> Void
+
+    @State private var selectedMonth: Int
+    @State private var selectedYear: Int
+
+    private static let monthSymbols = Calendar.current.monthSymbols
+    private let yearRange: [Int]
+
+    init(initialDate: Date, onSelect: @escaping (_ year: Int, _ month: Int) -> Void) {
+        self.initialDate = initialDate
+        self.onSelect = onSelect
+
+        let calendar = Calendar.current
+        let components = calendar.dateComponents([.year, .month], from: initialDate)
+        let currentYear = calendar.component(.year, from: Date())
+
+        _selectedMonth = State(initialValue: components.month ?? 1)
+        _selectedYear = State(initialValue: components.year ?? currentYear)
+        yearRange = Array((currentYear - 20)...(currentYear + 20))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack {
+                Text("Jump to Month")
+                    .font(.headline)
+                Spacer()
+                Button("Go") {
+                    onSelect(selectedYear, selectedMonth)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding()
+
+            Divider()
+
+            VStack(spacing: 16) {
+                HStack(spacing: 12) {
+                    Picker("Month", selection: $selectedMonth) {
+                        ForEach(1...12, id: \.self) { month in
+                            Text(Self.monthSymbols[month - 1]).tag(month)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+
+                    Picker("Year", selection: $selectedYear) {
+                        ForEach(yearRange, id: \.self) { year in
+                            Text(String(year)).tag(year)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                }
+
+                Button("Jump to Today") {
+                    let calendar = Calendar.current
+                    let components = calendar.dateComponents([.year, .month], from: Date())
+                    selectedYear = components.year ?? selectedYear
+                    selectedMonth = components.month ?? selectedMonth
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.blue)
+                .font(.system(size: 13))
+            }
+            .padding(20)
+
+            Spacer()
+        }
+        .frame(minWidth: 280, idealWidth: 320, maxWidth: 360, minHeight: 220, idealHeight: 240, maxHeight: 280)
     }
 }

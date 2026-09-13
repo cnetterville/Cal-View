@@ -14,14 +14,30 @@ struct MonthView: View {
     
     private let calendar = Calendar.current
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 7)
-    
+    @State private var showMonthYearPicker = false
+
     var body: some View {
         VStack(spacing: 8) {
-            // Month and Year Header
-            Text(monthYearString)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
-            
+            // Month and Year Header — tap to jump straight to any month/year
+            // instead of paging one month at a time.
+            Button(action: { showMonthYearPicker = true }) {
+                HStack(spacing: 4) {
+                    Text(monthYearString)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(.white)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.5))
+                }
+            }
+            .buttonStyle(.plain)
+            .help("Jump to a specific month and year")
+            .sheet(isPresented: $showMonthYearPicker) {
+                MonthYearPickerView(initialDate: month) { year, pickedMonth in
+                    viewModel.jumpToMonth(year: year, month: pickedMonth)
+                }
+            }
+
             // Day of week headers
             HStack(spacing: 3) {
                 ForEach(weekdaySymbols, id: \.self) { symbol in
@@ -64,13 +80,15 @@ struct MonthView: View {
     }
     
     private var weekdaySymbols: [String] {
+        // `veryShortWeekdaySymbols` is always Sunday-first (index 0 = Sunday).
+        // Rotate it so the header lines up with whatever day `calendar.firstWeekday`
+        // says the grid below actually starts on (the previous version's rotation
+        // logic computed `ordered` twice, and the second assignment silently
+        // discarded the first — for Monday-first locales the header ended up
+        // reading "Sat, Sun, Mon..." instead of "Mon, Tue, Wed...").
         let symbols = calendar.veryShortWeekdaySymbols
-        // Reorder to start with Sunday
-        var ordered = symbols
-        if calendar.firstWeekday == 2 { // Monday first
-            ordered = Array(symbols.dropFirst()) + [symbols.first!]
-            ordered = [symbols.last!] + Array(symbols.dropLast())
-        }
+        let firstWeekdayIndex = calendar.firstWeekday - 1 // Sunday == 1 -> index 0
+        let ordered = Array(symbols[firstWeekdayIndex...]) + Array(symbols[..<firstWeekdayIndex])
         return ordered.map { $0.uppercased() }
     }
     

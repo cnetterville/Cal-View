@@ -7,9 +7,13 @@ import AppKit
 import SwiftUI
 import Combine
 
+@MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
+    // Owned here (instead of inside ContentView) so the menu bar icon and the
+    // popover's ContentView share the same calendar data.
+    private let viewModel = CalendarViewModel()
     private let iconProvider = MenuBarIconProvider()
     private var iconCancellable: AnyCancellable?
 
@@ -30,8 +34,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem?.button?.image = newIcon
             }
 
+        // Show a small dot on the icon whenever today has an event
+        iconProvider.observeEvents(from: viewModel)
+
         // Hosting controller for ContentView
-        let hostingController = NSHostingController(rootView: ContentView())
+        let hostingController = NSHostingController(rootView: ContentView(viewModel: viewModel))
         // Let SwiftUI drive the popover size automatically as view mode changes
         if #available(macOS 13.0, *) {
             hostingController.sizingOptions = [.preferredContentSize]

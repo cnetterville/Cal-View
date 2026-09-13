@@ -10,7 +10,9 @@ import AppKit
 internal import EventKit
 
 struct ContentView: View {
-    @StateObject private var viewModel = CalendarViewModel()
+    // Owned by AppDelegate and injected, rather than created here, so the
+    // same instance also feeds the menu bar icon's "today has events" dot.
+    @ObservedObject var viewModel: CalendarViewModel
     @StateObject private var launchAtLoginManager = LaunchAtLoginManager()
     @StateObject private var appSettings = AppSettings.shared
     @State private var showCalendarSelection = false
@@ -349,31 +351,24 @@ struct ContentView: View {
             // Reset button positioned on the right
             HStack {
                 Spacer()
-                
-                if !viewModel.isShowingCurrentMonth {
-                    Button(action: { 
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            viewModel.resetToToday()
-                        }
-                    }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 13, weight: .medium))
-                            Text("Today")
-                                .font(.system(size: 14, weight: .semibold))
-                        }
+
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        viewModel.resetToToday()
+                    }
+                }) {
+                    Text("Today")
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(
                             RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.blue)
+                                .fill(viewModel.isShowingCurrentMonth ? Color.white.opacity(0.1) : Color.blue)
                         )
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.scale.combined(with: .opacity))
-                    .padding(.trailing, 48) // Space from the right edge
                 }
+                .buttonStyle(.plain)
+                .padding(.trailing, 48)
             }
         }
         .frame(height: 44)
@@ -405,6 +400,6 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView()
+    ContentView(viewModel: CalendarViewModel())
         .frame(width: 1020, height: 700)
 }
