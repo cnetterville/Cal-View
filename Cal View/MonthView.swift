@@ -6,178 +6,267 @@
 //
 
 import SwiftUI
+import EventKit
 
+/// One month as a 7-column grid.
+/// - `compact`: small day numbers with colored dots (the 4-month view).
+/// - `expanded`: large cells that list the day's event titles (Month view).
 struct MonthView: View {
+    enum Style {
+        case compact
+        case expanded
+    }
+
     let month: Date
-    let today: Date
+    let style: Style
     @ObservedObject var viewModel: CalendarViewModel
-    
+
     private let calendar = Calendar.current
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 7)
-    @State private var showMonthYearPicker = false
 
     var body: some View {
-        VStack(spacing: 8) {
-            // Month and Year Header — tap to jump straight to any month/year
-            // instead of paging one month at a time.
-            Button(action: { showMonthYearPicker = true }) {
-                HStack(spacing: 4) {
-                    Text(monthYearString)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.5))
-                }
-            }
-            .buttonStyle(.plain)
-            .help("Jump to a specific month and year")
-            .sheet(isPresented: $showMonthYearPicker) {
-                MonthYearPickerView(initialDate: month) { year, pickedMonth in
-                    viewModel.jumpToMonth(year: year, month: pickedMonth)
-                }
+        VStack(spacing: style == .compact ? 8 : 6) {
+            if style == .compact {
+                Text(month.formatted(.dateTime.month(.wide).year()))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
             }
 
-            // Day of week headers
+            // Day-of-week header
             HStack(spacing: 3) {
-                ForEach(weekdaySymbols, id: \.self) { symbol in
+                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.gray)
+                        .foregroundStyle(.gray)
                         .frame(maxWidth: .infinity)
                 }
             }
-            
-            // Days grid
-            LazyVGrid(columns: columns, spacing: 3) {
-                ForEach(daysInMonth, id: \.self) { date in
-                    DayCell(
-                        date: date,
-                        isToday: calendar.isDate(date, inSameDayAs: today),
-                        isCurrentMonth: calendar.isDate(date, equalTo: month, toGranularity: .month),
-                        hasEvents: viewModel.hasEvents(on: date),
-                        isSelected: calendar.isDate(date, inSameDayAs: viewModel.selectedDate),
-                        eventColors: viewModel.getEventColors(for: date)
-                    )
-                    .onTapGesture {
-                        viewModel.selectedDate = date
-                    }
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 7), spacing: 3) {
+                ForEach(days, id: \.self) { date in
+                    cell(for: date)
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, style == .compact ? 10 : 12)
         .padding(.horizontal, 12)
     }
-    
-    private static let monthYearFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "MMMM, yyyy"
-        return f
-    }()
 
-    private var monthYearString: String {
-        Self.monthYearFormatter.string(from: month)
+    @ViewBuilder
+    private func cell(for date: Date) -> some View {
+        let isToday = calendar.isDate(date, inSameDayAs: viewModel.now)
+        let isCurrentMonth = calendar.isDate(date, equalTo: month, toGranularity: .month)
+        let isSelected = calendar.isDate(date, inSameDayAs: viewModel.selectedDate)
+
+        Group {
+            switch style {
+            case .compact:
+                DayCell(
+                    date: date,
+                    isToday: isToday,
+                    isCurrentMonth: isCurrentMonth,
+                    isSelected: isSelected,
+                    eventColors: isCurrentMonth ? viewModel.eventColors(on: date) : []
+                )
+            case .expanded:
+                ExpandedDayCell(
+                    date: date,
+                    isToday: isToday,
+                    isCurrentMonth: isCurrentMonth,
+                    isSelected: isSelected,
+                    events: viewModel.events(on: date),
+                    now: viewModel.now,
+                    height: expandedCellHeight,
+                    onEventTapped: { event in
+                        viewModel.selectedDate = date
+                        viewModel.showDetail(for: event)
+                    }
+                )
+            }
+        }
+        // Simultaneous, so the first click selects without waiting to see
+        // whether a second one follows.
+        .gesture(TapGesture(count: 2).onEnded {
+            viewModel.selectedDate = date
+            viewModel.startCreatingEvent(on: date)
+        })
+        .simultaneousGesture(TapGesture().onEnded {
+            viewModel.selectedDate = date
+        })
+        .help("Double-click to add an event")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
-    
+
+    /// Short weekday names starting on the user's first weekday.
     private var weekdaySymbols: [String] {
-        // `veryShortWeekdaySymbols` is always Sunday-first (index 0 = Sunday).
-        // Rotate it so the header lines up with whatever day `calendar.firstWeekday`
-        // says the grid below actually starts on (the previous version's rotation
-        // logic computed `ordered` twice, and the second assignment silently
-        // discarded the first — for Monday-first locales the header ended up
-        // reading "Sat, Sun, Mon..." instead of "Mon, Tue, Wed...").
-        let symbols = calendar.veryShortWeekdaySymbols
-        let firstWeekdayIndex = calendar.firstWeekday - 1 // Sunday == 1 -> index 0
-        let ordered = Array(symbols[firstWeekdayIndex...]) + Array(symbols[..<firstWeekdayIndex])
-        return ordered.map { $0.uppercased() }
+        let symbols = style == .compact ? calendar.veryShortWeekdaySymbols : calendar.shortWeekdaySymbols
+        let first = calendar.firstWeekday - 1 // Sunday == 1 -> index 0
+        return (Array(symbols[first...]) + Array(symbols[..<first])).map { $0.uppercased() }
     }
-    
-    private var daysInMonth: [Date] {
+
+    /// Expanded cells grow when the month needs fewer rows, so the grid
+    /// always fills the same space.
+    private var expandedCellHeight: CGFloat {
+        days.count > 35 ? 72 : 87
+    }
+
+    /// Whole weeks covering the month. The compact style always shows six
+    /// rows so the four months line up; the expanded style shows only the
+    /// weeks the month needs.
+    private var days: [Date] {
         guard let monthInterval = calendar.dateInterval(of: .month, for: month),
-              let monthFirstWeek = calendar.dateInterval(of: .weekOfMonth, for: monthInterval.start) else {
+              let firstWeek = calendar.dateInterval(of: .weekOfMonth, for: monthInterval.start) else {
             return []
         }
-        
-        var days: [Date] = []
-        var currentDate = monthFirstWeek.start
-        
-        // Generate 6 weeks worth of dates to cover all possible month layouts
-        for _ in 0..<42 {
-            days.append(currentDate)
-            currentDate = calendar.date(byAdding: .day, value: 1, to: currentDate)!
+
+        let leading = calendar.dateComponents([.day], from: firstWeek.start, to: monthInterval.start).day ?? 0
+        let length = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
+        let weeks = style == .compact ? 6 : Int((Double(leading + length) / 7).rounded(.up))
+
+        return (0..<(weeks * 7)).compactMap {
+            calendar.date(byAdding: .day, value: $0, to: firstWeek.start)
         }
-        
-        return days
     }
 }
+
+// MARK: - Compact day cell
 
 struct DayCell: View {
     let date: Date
     let isToday: Bool
     let isCurrentMonth: Bool
-    let hasEvents: Bool
     let isSelected: Bool
     let eventColors: [Color]
-    
-    private let calendar = Calendar.current
-    
+
+    @State private var hovered = false
+
     var body: some View {
         VStack(spacing: 1) {
-            Text("\(calendar.component(.day, from: date))")
+            Text("\(Calendar.current.component(.day, from: date))")
                 .font(.system(size: 13, weight: isToday || isSelected ? .semibold : .regular))
-                .foregroundColor(textColor)
+                .foregroundStyle(isCurrentMonth ? Color.white : Color.gray.opacity(0.5))
                 .frame(width: 28, height: 28)
                 .background(
                     RoundedRectangle(cornerRadius: 5)
-                        .fill(backgroundColor)
+                        .fill(fill)
                         .overlay(
                             RoundedRectangle(cornerRadius: 5)
-                                .strokeBorder(borderColor, lineWidth: 1.5)
+                                .strokeBorder(isSelected ? Color.white.opacity(isToday ? 0.9 : 0.4) : .clear, lineWidth: 1.5)
                         )
                 )
-            
-            if hasEvents && isCurrentMonth && !eventColors.isEmpty {
-                HStack(spacing: 2) {
-                    ForEach(0..<min(eventColors.count, 3), id: \.self) { index in
-                        Circle()
-                            .fill(eventColors[index])
-                            .frame(width: 3, height: 3)
-                    }
+
+            HStack(spacing: 2) {
+                ForEach(Array(eventColors.enumerated()), id: \.offset) { _, color in
+                    Circle()
+                        .fill(color)
+                        .frame(width: 3, height: 3)
                 }
-                .frame(height: 3)
-            } else {
-                Spacer()
-                    .frame(height: 3)
             }
+            .frame(height: 3)
         }
-        .frame(height: 32)
+        .frame(maxWidth: .infinity)
+        .frame(height: 34)
         .contentShape(Rectangle())
+        .onHover { hovered = $0 }
     }
-    
-    private var textColor: Color {
-        if !isCurrentMonth {
-            return .gray.opacity(0.5)
-        }
+
+    private var fill: Color {
         if isToday {
-            return .white
+            return Theme.today
         }
-        return .white
-    }
-    
-    private var backgroundColor: Color {
-        if isSelected && !isToday {
+        if isSelected {
             return .white.opacity(0.15)
         }
-        if isToday {
-            return .green
-        }
-        return .clear
+        return hovered ? .white.opacity(0.08) : .clear
     }
-    
-    private var borderColor: Color {
-        if isSelected && !isToday {
-            return .white.opacity(0.4)
+}
+
+// MARK: - Expanded day cell
+
+struct ExpandedDayCell: View {
+    let date: Date
+    let isToday: Bool
+    let isCurrentMonth: Bool
+    let isSelected: Bool
+    let events: [EKEvent]
+    let now: Date
+    let height: CGFloat
+    let onEventTapped: (EKEvent) -> Void
+
+    @State private var hovered = false
+
+    /// As many titles as fit; with more, the last line becomes "+N more".
+    private var visibleEvents: [EKEvent] {
+        let lines = height >= 85 ? 4 : 3
+        return events.count <= lines ? events : Array(events.prefix(lines - 1))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(Calendar.current.component(.day, from: date))")
+                .font(.system(size: 12, weight: isToday ? .bold : .medium))
+                .foregroundStyle(isCurrentMonth ? Color.white : Color.gray.opacity(0.5))
+                .frame(minWidth: 20, minHeight: 20)
+                .background(Circle().fill(isToday ? Theme.today : .clear))
+
+            ForEach(visibleEvents, id: \.occurrenceID) { event in
+                Button(action: { onEventTapped(event) }) {
+                    chip(for: event)
+                }
+                .buttonStyle(.plain)
+                .help(event.displayTitle)
+            }
+
+            if events.count > visibleEvents.count {
+                Text("+\(events.count - visibleEvents.count) more")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.gray)
+                    .padding(.leading, 3)
+            }
+
+            Spacer(minLength: 0)
         }
-        return .clear
+        .padding(4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: height, alignment: .top)
+        .opacity(isCurrentMonth ? 1 : 0.55)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.white.opacity(isSelected ? 0.13 : (hovered ? 0.08 : 0.03)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(isSelected ? Color.white.opacity(0.4) : .clear, lineWidth: 1.5)
+        )
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+    }
+
+    @ViewBuilder
+    private func chip(for event: EKEvent) -> some View {
+        let ended = event.hasEnded(at: now)
+        if event.isAllDay {
+            Text(event.displayTitle)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, minHeight: 13, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 3).fill(event.tint.opacity(0.75)))
+                .opacity(ended ? 0.5 : 1)
+        } else {
+            HStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(event.tint)
+                    .frame(width: 2.5, height: 10)
+                Text(event.displayTitle)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 13, alignment: .leading)
+            .padding(.leading, 1)
+            .contentShape(Rectangle())
+            .opacity(ended ? 0.5 : 1)
+        }
     }
 }

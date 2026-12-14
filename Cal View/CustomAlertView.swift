@@ -30,8 +30,11 @@ struct CustomAlertView: View {
     var body: some View {
         ZStack {
             // Dimmed background
-            Color.black.opacity(0.4)
+            Color.black.opacity(0.55)
                 .ignoresSafeArea()
+                // Swallow clicks so nothing behind the dialog can be pressed
+                .contentShape(Rectangle())
+                .onTapGesture { }
             
             // Alert dialog
             VStack(spacing: 0) {
@@ -73,7 +76,7 @@ struct CustomAlertView: View {
                     }
                 }
             }
-            .frame(width: 300)
+            .frame(width: 290)
             .background(
                 RoundedRectangle(cornerRadius: 12)
                     .fill(Color(nsColor: .controlBackgroundColor).opacity(0.98))

@@ -7,572 +7,581 @@
 
 import SwiftUI
 import AppKit
-import Combine
-internal import EventKit
+import EventKit
 
+/// The side panel's home screen: toolbar, next-event banner, the selected
+/// day's events and what is coming up after it (or search results).
 struct EventListView: View {
     @ObservedObject var viewModel: CalendarViewModel
-    @Binding var showCalendarSelection: Bool
-    @Binding var showEventDetail: Bool
-    @Binding var showCreateEvent: Bool
-    @Binding var showSettings: Bool
+    @ObservedObject private var settings = AppSettings.shared
     @State private var searchText = ""
-    @State private var isSearching = false
-    @State private var currentTime = Date()
     @State private var refreshRotation: Double = 0
+    @FocusState private var searchFocused: Bool
+
     private let calendar = Calendar.current
-    
-    // Timer to update the current time every minute
-    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
-    
+
+    private var isSearching: Bool { viewModel.isSearching }
+    private var hasQuery: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Header
-            headerView
-            
-            Divider()
-                .background(Color.white.opacity(0.2))
-            
-            // Search bar for events
+            toolbar
+
             if isSearching {
-                eventSearchBar
+                searchBar
+            } else if calendar.isDate(viewModel.selectedDate, inSameDayAs: viewModel.now),
+                      let next = viewModel.nextUpcomingEvent {
+                nextEventBanner(event: next)
             }
-            
-            // Calendar filter button
+
+            title
+
             calendarFilterButton
-            
-            // Events list
+
+            ThemedDivider()
+
             ScrollView {
-                if displayedEvents.isEmpty {
-                    emptyStateView
-                } else {
-                    LazyVStack(spacing: 12) {
-                        ForEach(displayedEvents, id: \.eventIdentifier) { event in
-                            EventCard(event: event, showDate: isSearching)
-                                .onTapGesture {
-                                    viewModel.selectedEvent = event
-                                    showEventDetail = true
-                                }
-                        }
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if isSearching {
+                        searchResults
+                    } else {
+                        dayEvents
+                        upcoming
                     }
-                    .padding(16)
                 }
+                .padding(12)
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.black.opacity(0.6))
-        )
-        .onReceive(timer) { _ in
-            // Update current time every minute to refresh the next event banner
-            currentTime = Date()
+        .onChange(of: viewModel.isSearching) { _, searching in
+            if searching {
+                searchFocused = true
+            } else {
+                searchText = ""
+            }
         }
     }
-    
-    private var eventSearchBar: some View {
+
+    // MARK: - Toolbar
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            Button(action: { viewModel.startCreatingEvent() }) {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("New")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.blue))
+            }
+            .buttonStyle(.plain)
+            .help("New event on the selected day (N)")
+            .disabled(viewModel.writableCalendars.isEmpty)
+
+            Button(action: {
+                withAnimation(.linear(duration: 0.5)) {
+                    refreshRotation += 360
+                }
+                viewModel.refreshEvents()
+            }) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .rotationEffect(.degrees(refreshRotation))
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.white.opacity(0.07)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Refresh (⌘R) — updated \(TimeText.time(viewModel.lastRefreshDate))")
+            .accessibilityLabel("Refresh")
+
+            Spacer()
+
+            CircleIconButton(systemName: "magnifyingglass", active: isSearching, help: "Search events (⌘F)") {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    viewModel.isSearching.toggle()
+                }
+            }
+
+            CircleIconButton(systemName: "gearshape", help: "Settings (⌘,)") {
+                viewModel.screen = .settings
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+
+    private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .foregroundColor(.secondary)
-                .font(.system(size: 14))
-            
-            TextField("Search events...", text: $searchText)
+                .foregroundStyle(.secondary)
+                .font(.system(size: 13))
+
+            TextField("Search title, location, notes", text: $searchText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
-            
+                .font(.system(size: 13))
+                .focused($searchFocused)
+                .onExitCommand { viewModel.isSearching = false }
+
             if !searchText.isEmpty {
                 Button(action: { searchText = "" }) {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(.secondary)
-                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
-            
-            Button(action: { 
-                isSearching = false
-                searchText = ""
-            }) {
-                Text("Cancel")
-                    .font(.system(size: 13))
-                    .foregroundColor(.blue)
+
+            Button("Cancel") {
+                viewModel.isSearching = false
             }
             .buttonStyle(.plain)
+            .font(.system(size: 13))
+            .foregroundStyle(.blue)
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.blue.opacity(0.5), lineWidth: 1.5))
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color(nsColor: .textBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.blue.opacity(0.5), lineWidth: 1.5)
-        )
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.bottom, 10)
+        .onAppear { searchFocused = true }
     }
-    
-    private var displayedEvents: [EKEvent] {
-        if isSearching && !searchText.isEmpty {
-            return searchedEvents
-        } else if isSearching {
-            // Show all events when search is active but empty
-            return allUpcomingEvents
-        } else {
-            return todaysEvents
-        }
-    }
-    
-    private var searchedEvents: [EKEvent] {
-        viewModel.events.filter { event in
-            let titleMatch = event.title?.localizedCaseInsensitiveContains(searchText) ?? false
-            let locationMatch = event.location?.localizedCaseInsensitiveContains(searchText) ?? false
-            let notesMatch = event.notes?.localizedCaseInsensitiveContains(searchText) ?? false
-            return titleMatch || locationMatch || notesMatch
-        }
-        .sorted { $0.startDate < $1.startDate }
-    }
-    
-    private var allUpcomingEvents: [EKEvent] {
-        let now = Date()
-        return viewModel.events
-            .filter { $0.startDate >= now || $0.endDate >= now }
-            .sorted { $0.startDate < $1.startDate }
-    }
-    
-    private var headerView: some View {
-        VStack(spacing: 0) {
-            // Top buttons: Create new event and Quit
-            HStack {
-                Button(action: { showCreateEvent = true }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("New")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.blue)
-                    )
-                }
-                .buttonStyle(.plain)
-                
-                // Refresh button
-                Button(action: {
-                    withAnimation(.linear(duration: 0.5)) {
-                        refreshRotation += 360
-                    }
-                    viewModel.refreshEvents()
-                }) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.6))
-                        .rotationEffect(.degrees(refreshRotation))
-                        .padding(6)
-                        .background(
-                            Circle()
-                                .fill(Color.white.opacity(0.05))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Refresh calendar data")
-                
-                Spacer()
-                
-                // Search button
-                Button(action: { 
-                    withAnimation {
-                        isSearching.toggle()
-                        if !isSearching {
-                            searchText = ""
-                        }
-                    }
-                }) {
-                    Image(systemName: isSearching ? "xmark" : "magnifyingglass")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.6))
-                        .padding(6)
-                        .background(
-                            Circle()
-                                .fill(isSearching ? Color.blue.opacity(0.3) : Color.white.opacity(0.05))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Search events")
-                
-                // Settings button
-                Button(action: { showSettings = true }) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.6))
-                        .padding(6)
-                        .background(
-                            Circle()
-                                .fill(Color.white.opacity(0.05))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Settings")
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-            
-            // Next upcoming event banner (only when viewing today, not when browsing or searching)
-            if !isSearching, calendar.isDateInToday(viewModel.selectedDate),
-               let nextEvent = viewModel.nextUpcomingEvent(from: currentTime) {
-                nextEventBanner(event: nextEvent)
-            }
-            
-            // Date info
-            VStack(spacing: 4) {
-                Text(isSearching ? "Search Results" : selectedDateString)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(.white)
-                
-                Text("\(displayedEvents.count) \(displayedEvents.count == 1 ? "event" : "events")\(isSearching && !searchText.isEmpty ? " found" : "")")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundColor(.gray)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 12)
-        }
-    }
-    
+
+    // MARK: - Header
+
     private func nextEventBanner(event: EKEvent) -> some View {
-        Button(action: {
-            viewModel.selectedEvent = event
-            showEventDetail = true
-        }) {
-            HStack(spacing: 12) {
-                // Calendar color indicator - thicker and more prominent
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(Color(cgColor: event.calendar?.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
-                    .frame(width: 5, height: 52)
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("NEXT EVENT")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.blue)
-                        .tracking(0.5)
-                    
-                    Text(event.title ?? "Untitled")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    
-                    Text(timeUntilString(for: event.startDate, from: currentTime))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.blue.opacity(0.9))
+        HStack(spacing: 10) {
+            Button(action: { viewModel.showDetail(for: event) }) {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(event.tint)
+                        .frame(width: 5, height: 44)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("NEXT EVENT")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.blue)
+                            .tracking(0.5)
+
+                        Text(event.displayTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+
+                        Text("\(TimeText.until(event.startDate, from: viewModel.now)) · \(nextEventWhen(event))")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.blue.opacity(0.95))
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
                 }
-                
-                Spacer()
-                
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if let link = MeetingLink.url(for: event) {
+                JoinButton(url: link)
+            } else {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.blue.opacity(0.6))
+                    .foregroundStyle(.blue.opacity(0.6))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(
-                        LinearGradient(
-                            gradient: Gradient(colors: [
-                                Color.blue.opacity(0.25),
-                                Color.blue.opacity(0.15)
-                            ]),
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color.blue.opacity(0.5), lineWidth: 1.5)
-            )
-            .shadow(color: Color.blue.opacity(0.3), radius: 8, x: 0, y: 4)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(LinearGradient(
+                    colors: [Color.blue.opacity(0.25), Color.blue.opacity(0.15)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                ))
+        )
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.blue.opacity(0.5), lineWidth: 1.5))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
-    
+
+    private func nextEventWhen(_ event: EKEvent) -> String {
+        let time = TimeText.time(event.startDate)
+        if calendar.isDate(event.startDate, inSameDayAs: viewModel.now) {
+            return time
+        }
+        return "\(TimeText.relativeDay(event.startDate, today: viewModel.now)) \(time)"
+    }
+
+    private var title: some View {
+        VStack(spacing: 3) {
+            Text(isSearching ? "Search" : viewModel.selectedDate.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+
+            Text(subtitle)
+                .font(.system(size: 13))
+                .foregroundStyle(.gray)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 10)
+    }
+
+    private var subtitle: String {
+        if isSearching {
+            let count = searchResultEvents.count
+            if hasQuery {
+                return "\(count) \(count == 1 ? "match" : "matches") in the loaded months"
+            }
+            return "\(count) upcoming \(count == 1 ? "event" : "events")"
+        }
+        let count = selectedDayEvents.count
+        let countText = count == 0 ? "No events" : "\(count) \(count == 1 ? "event" : "events")"
+        let days = calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: viewModel.now),
+            to: calendar.startOfDay(for: viewModel.selectedDate)
+        ).day ?? 0
+        switch days {
+        case 0: return "Today · \(countText)"
+        case 1: return "Tomorrow · \(countText)"
+        case -1: return "Yesterday · \(countText)"
+        default: return countText
+        }
+    }
+
     private var calendarFilterButton: some View {
-        Button(action: { showCalendarSelection = true }) {
-            HStack(spacing: 12) {
-                // Calendar color dots
-                HStack(spacing: 6) {
-                    ForEach(Array(viewModel.availableCalendars.prefix(3)), id: \.calendarIdentifier) { calendar in
-                        if viewModel.selectedCalendarIdentifiers.contains(calendar.calendarIdentifier) {
-                            Circle()
-                                .fill(Color(cgColor: calendar.cgColor ?? .init(red: 0, green: 0, blue: 1, alpha: 1)))
-                                .frame(width: 10, height: 10)
-                        }
-                    }
-                    
-                    if viewModel.selectedCalendarIdentifiers.count > 3 {
-                        Text("+\(viewModel.selectedCalendarIdentifiers.count - 3)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.gray)
+        Button(action: { viewModel.screen = .calendars }) {
+            HStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    ForEach(shownCalendars.prefix(5), id: \.calendarIdentifier) { item in
+                        Circle()
+                            .fill(item.tint)
+                            .frame(width: 9, height: 9)
                     }
                 }
-                
-                // Calendar count text
-                Text("\(viewModel.selectedCalendarIdentifiers.count) Calendar\(viewModel.selectedCalendarIdentifiers.count == 1 ? "" : "s")")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.white)
-                
+
+                Text(calendarSummary)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+
                 Spacer()
-                
-                // Chevron
+
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.gray)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.gray)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.white.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-            )
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .card()
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 12)
+        .help("Choose which calendars are shown")
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
-    
-    private var emptyStateView: some View {
-        VStack(spacing: 12) {
-            Image(systemName: isSearching ? "magnifyingglass" : "calendar.badge.clock")
-                .font(.system(size: 48))
-                .foregroundColor(.gray.opacity(0.5))
-                .padding(.top, 40)
-            
-            Text(isSearching ? "No Results" : "No Events")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundColor(.white.opacity(0.7))
-            
-            Text(isSearching ? "No events match your search" : "You have no events scheduled for this day")
-                .font(.system(size: 14))
-                .foregroundColor(.gray)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    
-    private var todaysEvents: [EKEvent] {
-        viewModel.getEvents(for: viewModel.selectedDate)
-            .sorted { $0.startDate < $1.startDate }
-    }
-    
-    private static let selectedDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "EEEE, MMMM d"
-        return f
-    }()
 
-    private var selectedDateString: String {
-        Self.selectedDateFormatter.string(from: viewModel.selectedDate)
+    private var shownCalendars: [EKCalendar] {
+        viewModel.availableCalendars.filter { viewModel.isSelected($0) }
     }
-    
-    private func timeUntilString(for date: Date, from currentTime: Date) -> String {
-        let timeInterval = date.timeIntervalSince(currentTime)
-        
-        if timeInterval < 0 {
-            return "Now"
+
+    private var calendarSummary: String {
+        let shown = viewModel.selectedCalendarCount
+        let total = viewModel.availableCalendars.count
+        if shown == total {
+            return total == 1 ? "1 Calendar" : "All \(total) Calendars"
         }
-        
-        let hours = Int(timeInterval) / 3600
-        let minutes = (Int(timeInterval) % 3600) / 60
-        
-        if hours == 0 && minutes < 1 {
-            return "Starting now"
-        } else if hours == 0 {
-            return "in \(minutes)m"
-        } else if hours < 24 {
-            if minutes == 0 {
-                return "in \(hours)h"
-            }
-            return "in \(hours)h \(minutes)m"
+        return "\(shown) of \(total) Calendars"
+    }
+
+    // MARK: - Lists
+
+    private var selectedDayEvents: [EKEvent] {
+        viewModel.events(on: viewModel.selectedDate)
+    }
+
+    private var searchResultEvents: [EKEvent] {
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else {
+            // Search is open but empty: everything from now on
+            return viewModel.events.filter { $0.endDate >= viewModel.now }
+        }
+        return viewModel.events.filter { event in
+            (event.title?.localizedCaseInsensitiveContains(query) ?? false)
+                || (event.location?.localizedCaseInsensitiveContains(query) ?? false)
+                || (event.notes?.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+
+    @ViewBuilder
+    private var dayEvents: some View {
+        let dayEvents = selectedDayEvents
+        if dayEvents.isEmpty {
+            emptyState(
+                icon: "calendar.badge.clock",
+                title: "No Events",
+                message: viewModel.selectedCalendarCount == 0
+                    ? "No calendars are switched on"
+                    : "Nothing scheduled for this day"
+            )
         } else {
-            let days = hours / 24
-            return "in \(days) day\(days == 1 ? "" : "s")"
+            ForEach(dayEvents, id: \.occurrenceID) { event in
+                EventCard(event: event, day: viewModel.selectedDate, viewModel: viewModel)
+            }
         }
+    }
+
+    @ViewBuilder
+    private var upcoming: some View {
+        if settings.showUpcoming {
+            let later = viewModel.events(after: viewModel.selectedDate, limit: 5)
+            if !later.isEmpty {
+                Text("COMING UP")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.gray)
+                    .tracking(0.5)
+                    .padding(.top, 8)
+                    .padding(.leading, 2)
+
+                ForEach(later, id: \.occurrenceID) { event in
+                    EventCard(event: event, day: nil, viewModel: viewModel)
+                        .id("upcoming|\(event.occurrenceID)")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
+        let results = searchResultEvents
+        if results.isEmpty {
+            emptyState(
+                icon: "magnifyingglass",
+                title: "No Results",
+                message: hasQuery ? "No events match “\(searchText)”" : "No upcoming events"
+            )
+        } else {
+            // Long result lists stay quick: the stack is lazy. The explicit id
+            // keeps a row from being reused from the day list, which shows
+            // the same event without its date.
+            ForEach(results, id: \.occurrenceID) { event in
+                EventCard(event: event, day: nil, viewModel: viewModel)
+                    .id("search|\(event.occurrenceID)")
+            }
+        }
+    }
+
+    private func emptyState(icon: String, title: String, message: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 36))
+                .foregroundStyle(.gray.opacity(0.5))
+
+            Text(title)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.white.opacity(0.7))
+
+            Text(message)
+                .font(.system(size: 13))
+                .foregroundStyle(.gray)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
     }
 }
 
+// MARK: - Join button
+
+struct JoinButton: View {
+    let url: URL
+    var compact: Bool = false
+
+    var body: some View {
+        Button(action: { NSWorkspace.shared.open(url) }) {
+            HStack(spacing: 4) {
+                Image(systemName: "video.fill")
+                    .font(.system(size: compact ? 10 : 11))
+                if !compact {
+                    Text("Join")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, compact ? 7 : 10)
+            .frame(height: compact ? 22 : 26)
+            .background(Capsule().fill(Color.green.opacity(0.85)))
+        }
+        .buttonStyle(.plain)
+        .help("Join the meeting (\(url.host() ?? "link"))")
+        .accessibilityLabel("Join meeting")
+    }
+}
+
+// MARK: - Event card
+
 struct EventCard: View {
     let event: EKEvent
-    var showDate: Bool = false
-    @State private var isHovered = false
+    /// The day this card is listed under; nil in search and "Coming Up",
+    /// where the card shows its own date instead.
+    let day: Date?
+    @ObservedObject var viewModel: CalendarViewModel
+
+    @State private var hovered = false
     private let calendar = Calendar.current
 
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.timeStyle = .short
-        return f
-    }()
-
-    private static let localTimeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.timeZone = .current
-        f.timeStyle = .short
-        return f
-    }()
-
-    private static let weekdayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "EEEE"
-        return f
-    }()
-
-    private static let shortDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "MMM d, yyyy"
-        return f
-    }()
-    
     var body: some View {
+        let now = viewModel.now
+        let ended = event.hasEnded(at: now)
+
         HStack(alignment: .center, spacing: 10) {
-            // Time indicator
-            VStack(alignment: .leading, spacing: 1) {
-                Text(timeString)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
-                
-                if !event.isAllDay {
-                    Text(durationString)
-                        .font(.system(size: 11))
-                        .foregroundColor(.gray)
-                }
-            }
-            .frame(width: 70, alignment: .leading)
-            
-            // Color bar
-            RoundedRectangle(cornerRadius: 2)
-                .fill(calendarColor)
-                .frame(width: 3, height: 35)
-            
-            // Event details
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.title ?? "Untitled Event")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.white)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                
-                // Show date when searching
-                if showDate {
-                    Text(dateString)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.blue)
-                }
-                
-                // Time zone indicator if different from current
-                if !event.isAllDay, let eventTimeZone = event.timeZone, eventTimeZone != TimeZone.current {
-                    HStack(spacing: 4) {
-                        Image(systemName: "globe")
-                            .font(.system(size: 10))
-                        Text("\(eventTimeZone.abbreviation() ?? eventTimeZone.identifier)")
-                            .font(.system(size: 11, weight: .medium))
-                        Text("• Local: \(timeInCurrentTimeZone)")
+            Button(action: { viewModel.showDetail(for: event) }) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(timeText)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+
+                        if event.isInProgress(at: now) {
+                            Text("Now")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.green)
+                        } else if let secondary = secondaryTimeText {
+                            Text(secondary)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.gray)
+                        }
+                    }
+                    .frame(width: 66, alignment: .leading)
+
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(event.tint)
+                        .frame(width: 3)
+                        .frame(minHeight: 32)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(event.displayTitle)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        if day == nil {
+                            Text(TimeText.relativeDay(event.startDate, today: now))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.blue)
+                        }
+
+                        if event.hasForeignTimeZone, let zone = event.timeZone {
+                            Label {
+                                Text("\(zoneTime(in: zone)) \(zone.abbreviation(for: event.startDate) ?? zone.identifier)")
+                            } icon: {
+                                Image(systemName: "globe")
+                            }
                             .font(.system(size: 11))
+                            .foregroundStyle(.green)
+                            .labelStyle(.titleAndIcon)
+                        }
+
+                        if let location = event.location, !location.isEmpty {
+                            Label {
+                                Text(location).lineLimit(1)
+                            } icon: {
+                                Image(systemName: "location.fill")
+                            }
+                            .font(.system(size: 12))
+                            .foregroundStyle(.gray)
+                            .labelStyle(.titleAndIcon)
+                        }
                     }
-                    .foregroundColor(.green)
+
+                    Spacer(minLength: 0)
                 }
-                
-                if let location = event.location, !location.isEmpty {
-                    HStack(spacing: 4) {
-                        Image(systemName: "location.fill")
-                            .font(.system(size: 10))
-                        Text(location)
-                            .font(.system(size: 13))
-                            .lineLimit(1)
-                    }
-                    .foregroundColor(.gray)
-                }
-                
-                if let notes = event.notes, !notes.isEmpty {
-                    Text(notes)
-                        .font(.system(size: 12))
-                        .foregroundColor(.gray.opacity(0.8))
-                        .lineLimit(2)
-                        .padding(.top, 1)
-                }
+                .contentShape(Rectangle())
             }
-            
-            Spacer()
+            .buttonStyle(.plain)
+
+            if !ended, let link = MeetingLink.url(for: event) {
+                JoinButton(url: link, compact: true)
+            }
         }
         .padding(8)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(isHovered ? 0.10 : 0.05))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.white.opacity(isHovered ? 0.2 : 0.1), lineWidth: 1)
-        )
-        .onHover { isHovered = $0 }
-    }
-    
-    private var timeInCurrentTimeZone: String {
-        Self.localTimeFormatter.string(from: event.startDate)
+        .fixedSize(horizontal: false, vertical: true)
+        .card(hovered: hovered)
+        .opacity(ended ? 0.55 : 1)
+        .onHover { hovered = $0 }
+        .contextMenu { menu }
     }
 
-    private var timeString: String {
-        event.isAllDay ? "All Day" : Self.timeFormatter.string(from: event.startDate)
-    }
-    
-    private var durationString: String {
-        let duration = event.endDate.timeIntervalSince(event.startDate)
-        let hours = Int(duration) / 3600
-        let minutes = (Int(duration) % 3600) / 60
-        
-        if hours > 0 && minutes > 0 {
-            return "\(hours)h \(minutes)m"
-        } else if hours > 0 {
-            return "\(hours)h"
-        } else {
-            return "\(minutes)m"
+    @ViewBuilder
+    private var menu: some View {
+        Button("Show Details") { viewModel.showDetail(for: event) }
+        if event.isEditable {
+            Button("Edit…") { viewModel.screen = .edit(event) }
+        }
+        if let link = MeetingLink.url(for: event) {
+            Button("Join Meeting") { NSWorkspace.shared.open(link) }
+        }
+        Divider()
+        Button("Copy Title") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(event.displayTitle, forType: .string)
+        }
+        Button("Show in Calendar") { event.showInCalendarApp() }
+        if event.isEditable {
+            Divider()
+            Button("Delete…", role: .destructive) { viewModel.requestDelete(event) }
         }
     }
-    
-    private var calendarColor: Color {
-        if let cgColor = event.calendar?.cgColor {
-            return Color(cgColor: cgColor)
-        }
-        return .blue
+
+    private var startsOnListedDay: Bool {
+        guard let day else { return true }
+        return calendar.isDate(event.startDate, inSameDayAs: day)
     }
-    
-    private var dateString: String {
-        if calendar.isDateInToday(event.startDate) { return "Today" }
-        if calendar.isDateInTomorrow(event.startDate) { return "Tomorrow" }
-        if calendar.isDate(event.startDate, equalTo: Date(), toGranularity: .weekOfYear) {
-            return Self.weekdayFormatter.string(from: event.startDate)
+
+    private var endsOnListedDay: Bool {
+        guard let day else { return true }
+        return calendar.isDate(event.endDate.addingTimeInterval(-1), inSameDayAs: day)
+    }
+
+    /// Start time; for a multi-day event listed on a later day, when it ends
+    /// (or "All Day" when it runs through the whole day).
+    private var timeText: String {
+        if event.isAllDay {
+            return "All Day"
         }
-        return Self.shortDateFormatter.string(from: event.startDate)
+        if startsOnListedDay {
+            return TimeText.time(event.startDate)
+        }
+        return endsOnListedDay ? "Until" : "All Day"
+    }
+
+    private var secondaryTimeText: String? {
+        if event.isAllDay {
+            let days = (calendar.dateComponents([.day], from: event.startDate, to: event.endDate).day ?? 0) + 1
+            return days > 1 ? "\(days) days" : nil
+        }
+        if startsOnListedDay {
+            return TimeText.duration(event.endDate.timeIntervalSince(event.startDate))
+        }
+        return endsOnListedDay ? TimeText.time(event.endDate) : nil
+    }
+
+    private func zoneTime(in zone: TimeZone) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = zone
+        return event.startDate.formatted(style)
     }
 }
 
 #Preview {
-    EventListView(
-        viewModel: CalendarViewModel(),
-        showCalendarSelection: .constant(false),
-        showEventDetail: .constant(false),
-        showCreateEvent: .constant(false),
-        showSettings: .constant(false)
-    )
-    .frame(width: 340, height: 500)
-    .background(Color.black)
+    EventListView(viewModel: CalendarViewModel(sampleData: true))
+        .frame(width: 360, height: 600)
+        .background(Color.black)
 }

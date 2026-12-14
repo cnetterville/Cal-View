@@ -7,337 +7,172 @@
 
 import SwiftUI
 import AppKit
-internal import EventKit
+import EventKit
 
+/// The popover: the calendar on the left, and a side panel on the right that
+/// shows the day's events or — in the same place, so the popover never jumps
+/// in size — an event's details, the event editor, the calendar list or
+/// Settings.
 struct ContentView: View {
-    // Owned by AppDelegate and injected, rather than created here, so the
-    // same instance also feeds the menu bar icon's "today has events" dot.
+    // Owned by AppDelegate and injected, so the same instance also feeds the
+    // menu bar icon.
     @ObservedObject var viewModel: CalendarViewModel
     @StateObject private var launchAtLoginManager = LaunchAtLoginManager()
-    @StateObject private var appSettings = AppSettings.shared
-    @State private var showCalendarSelection = false
-    @State private var showEventDetail = false
-    @State private var showCreateEvent = false
-    @State private var showSettings = false
-    @State private var showRecurringDeleteOptions = false
-    @State private var showDeleteConfirmation = false
-    @State private var eventToDelete: EKEvent?
-    @State private var deleteSpan: EKSpan = .thisEvent
-    @State private var currentDate = Date() // Track the current date dynamically
+    @ObservedObject private var settings = AppSettings.shared
+    @State private var showMonthYearPicker = false
+
     private let calendar = Calendar.current
-    
+
     var body: some View {
         Group {
-            if showSettings {
-                SettingsView(
-                    launchAtLoginManager: launchAtLoginManager,
-                    viewModel: viewModel,
-                    appSettings: appSettings,
-                    isPresented: $showSettings
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .center)))
-            } else if showCreateEvent {
-                CreateEventView(
-                    viewModel: viewModel,
-                    isPresented: $showCreateEvent
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .center)))
-            } else if showEventDetail, let event = viewModel.selectedEvent {
-                EventDetailView(
-                    event: event,
-                    isPresented: $showEventDetail,
-                    viewModel: viewModel,
-                    onDeleteRequest: { event in
-                        eventToDelete = event
-                        if event.hasRecurrenceRules {
-                            showRecurringDeleteOptions = true
-                        } else {
-                            showDeleteConfirmation = true
-                        }
-                    }
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .center)))
-            } else if showCalendarSelection {
-                CalendarSelectionView(
-                    viewModel: viewModel,
-                    isPresented: $showCalendarSelection
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .center)))
-            } else {
-                mainView
-                    .transition(.opacity)
+            switch viewModel.authorizationStatus {
+            case .fullAccess:
+                mainLayout
+            case .notDetermined:
+                accessPrompt
+            default:
+                accessDenied
             }
         }
-        .frame(
-            minWidth: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 320 : calendarWidth,
-            idealWidth: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 400 : calendarWidth,
-            maxWidth: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 500 : calendarWidth,
-            minHeight: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 400 : calendarHeight,
-            idealHeight: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 500 : calendarHeight,
-            maxHeight: showEventDetail || showCalendarSelection || showCreateEvent || showSettings ? 600 : calendarHeight
-        )
-        .animation(.easeInOut(duration: 0.2), value: showSettings)
-        .animation(.easeInOut(duration: 0.2), value: showCreateEvent)
-        .animation(.easeInOut(duration: 0.2), value: showEventDetail)
-        .animation(.easeInOut(duration: 0.2), value: showCalendarSelection)
-        .confirmationDialog("Delete Event", isPresented: $showRecurringDeleteOptions, titleVisibility: .visible) {
-            Button("Delete This Event Only", role: .destructive) {
-                deleteEvent(span: .thisEvent)
-            }
-            Button("Delete All Future Events", role: .destructive) {
-                deleteEvent(span: .futureEvents)
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("This is a recurring event. Do you want to delete only this occurrence or all future occurrences?")
-        }
-        .alert("Delete Event", isPresented: $showDeleteConfirmation) {
-            Button("Cancel", role: .cancel) { }
-            Button("Delete", role: .destructive) {
-                deleteEvent(span: .thisEvent)
-            }
-        } message: {
-            Text("Are you sure you want to delete \"\(eventToDelete?.title ?? "this event")\"? This action cannot be undone.")
-        }
+        .frame(width: Theme.gridWidth + Theme.sideWidth + 36, height: popoverHeight)
+        .background(Theme.background)
+        .preferredColorScheme(.dark)
         .task {
             if viewModel.authorizationStatus == .notDetermined {
                 await viewModel.requestAccess()
             }
         }
-        .onChange(of: showEventDetail) { oldValue, newValue in
-            if !newValue {
-                viewModel.selectedEvent = nil
-            }
-        }
-        .onAppear {
-            // Update current date on first appearance
-            updateCurrentDate()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSPopover.willShowNotification)) { _ in
-            // Reset to today every time the popover opens
-            updateCurrentDate()
-        }
-    }
-    
-    private func updateCurrentDate() {
-        currentDate = Date()
-        viewModel.selectedDate = currentDate
-        viewModel.monthOffset = 0
-    }
-    
-    private var mainView: some View {
-        HStack(spacing: 0) {
-            if viewModel.authorizationStatus == .notDetermined {
-                authorizationView
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                // Calendar grid on the left
-                calendarGrid
-                    .frame(width: calendarGridWidth)
-                    .padding(.leading, 12)
-                    .padding(.vertical, 12)
-                
-                // Event list on the right
-                EventListView(
-                    viewModel: viewModel,
-                    showCalendarSelection: $showCalendarSelection,
-                    showEventDetail: $showEventDetail,
-                    showCreateEvent: $showCreateEvent,
-                    showSettings: $showSettings
-                )
-                .frame(width: 340)
-                .padding(.trailing, 12)
-            }
-        }
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.95))
-    }
-    
-    // MARK: - Layout Helpers
-
-    /// Visible screen area accounting for menu bar and Dock.
-    private var screenBounds: CGSize {
-        NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
     }
 
-    private var calendarWidth: CGFloat {
-        calendarGridWidth + 340
-    }
+    // MARK: - Layout
 
-    private var calendarHeight: CGFloat {
+    private var popoverHeight: CGFloat {
         let desired: CGFloat
         switch viewModel.viewMode {
-        case .week:        desired = 400
-        case .oneMonth:    desired = 550
-        case .fourMonths:  desired = 700
+        case .week: desired = 440
+        case .oneMonth: desired = 560
+        case .fourMonths: desired = 656
         }
-        // Leave 60pt buffer so the popover never touches the screen edge
-        return min(desired, screenBounds.height - 60)
+        // Stay clear of the screen edge on small displays
+        let available = (NSScreen.main?.visibleFrame.height ?? 800) - 60
+        return min(desired, available)
     }
 
-    private var calendarGridWidth: CGFloat { 680 }
-    
-    private var authorizationView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "calendar")
-                .font(.system(size: 48))
-                .foregroundColor(.gray)
-            
-            Text("Calendar Access Required")
-                .font(.headline)
-            
-            Text("This app needs access to your calendar to display events.")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-            
-            Button("Grant Access") {
-                Task {
-                    await viewModel.requestAccess()
-                }
-            }
-            .buttonStyle(.borderedProminent)
+    private var mainLayout: some View {
+        HStack(spacing: 12) {
+            calendarColumn
+                .frame(width: Theme.gridWidth)
+
+            sidePanel
+                .frame(width: Theme.sideWidth)
+                .background(Theme.panel)
+                .overlay { dialogs }
+                .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .padding(40)
+        .padding(12)
     }
-    
-    private var calendarGrid: some View {
-        VStack(spacing: 0) {
-            // Navigation bar
+
+    private var calendarColumn: some View {
+        VStack(spacing: 8) {
             navigationBar
-            
-            // Calendar content — scrollable so content is always reachable
-            // on screens where the popover height is capped
-            ScrollView(.vertical, showsIndicators: false) {
-                Group {
-                    switch viewModel.viewMode {
-                    case .week:
-                        weekView
-                    case .oneMonth:
-                        singleMonthView
-                    case .fourMonths:
-                        fourMonthsView
+
+            switch viewModel.viewMode {
+            case .week:
+                WeekView(viewModel: viewModel)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.panel))
+            case .oneMonth:
+                // Scrollable so the grid stays reachable when the popover
+                // height is capped on a small screen
+                ScrollView(.vertical, showsIndicators: false) {
+                    if let month = viewModel.visibleMonths.first {
+                        MonthView(month: month, style: .expanded, viewModel: viewModel)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.panel))
                     }
                 }
-                .padding(8)
+            case .fourMonths:
+                ScrollView(.vertical, showsIndicators: false) {
+                    fourMonthsGrid
+                }
             }
         }
     }
-    
-    private var fourMonthsView: some View {
-        LazyVGrid(columns: [
-            GridItem(.flexible(), spacing: 0),
-            GridItem(.flexible(), spacing: 0)
-        ], spacing: 0) {
-            ForEach(0..<4, id: \.self) { index in
-                let month = monthDate(offsetBy: index)
-                let isCurrentMonth = calendar.isDate(month, equalTo: currentDate, toGranularity: .month)
-                MonthView(
-                    month: month,
-                    today: currentDate,
-                    viewModel: viewModel
-                )
-                .background(
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(isCurrentMonth ? Color.black.opacity(0.45) : Color.black.opacity(0.65))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(
-                            isCurrentMonth ? Color.white.opacity(0.18) : Color.white.opacity(0.07),
-                            lineWidth: 1
-                        )
-                )
-                .padding(6)
+
+    private var fourMonthsGrid: some View {
+        let months = viewModel.visibleMonths
+        return VStack(spacing: 12) {
+            ForEach(0..<2, id: \.self) { row in
+                HStack(spacing: 12) {
+                    ForEach(0..<2, id: \.self) { column in
+                        let index = row * 2 + column
+                        if index < months.count {
+                            monthCard(months[index])
+                        }
+                    }
+                }
             }
         }
     }
-    
-    private var singleMonthView: some View {
-        MonthView(
-            month: monthDate(offsetBy: 0),
-            today: currentDate,
-            viewModel: viewModel
-        )
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.black.opacity(0.6))
-        )
-        .padding(6)
+
+    private func monthCard(_ month: Date) -> some View {
+        let isCurrentMonth = calendar.isDate(month, equalTo: viewModel.now, toGranularity: .month)
+        return MonthView(month: month, style: .compact, viewModel: viewModel)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.black.opacity(isCurrentMonth ? 0.45 : 0.65))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.white.opacity(isCurrentMonth ? 0.18 : 0.07), lineWidth: 1)
+            )
     }
-    
-    private var weekView: some View {
-        WeekView(
-            startDate: weekStartDate,
-            today: currentDate,
-            viewModel: viewModel,
-            onEventTapped: { showEventDetail = true }
-        )
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.black.opacity(0.6))
-        )
-        .padding(6)
-    }
-    
-    private var weekStartDate: Date {
-        let cal = Calendar.current
-        
-        // Get the start of the current week
-        let components = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: currentDate)
-        let currentWeekStart = cal.date(from: components) ?? currentDate
-        
-        // Add the offset in weeks
-        return cal.date(byAdding: .weekOfYear, value: viewModel.monthOffset, to: currentWeekStart) ?? currentWeekStart
-    }
-    
+
+    // MARK: - Navigation bar
+
     private var navigationBar: some View {
-        ZStack {
-            // Background layer with navigation buttons
-            HStack(spacing: 16) {
-                // Previous button
-                Button(action: { 
-                    switch viewModel.viewMode {
-                    case .week:
-                        viewModel.goToPreviousWeek()
-                    case .oneMonth, .fourMonths:
-                        viewModel.goToPreviousMonth()
-                    }
-                }) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(width: 32, height: 32)
-                        .background(
-                            Circle()
-                                .fill(Color.white.opacity(0.1))
-                        )
-                }
-                .buttonStyle(.plain)
-                
-                Spacer()
-                
-                // Next button
-                Button(action: { 
-                    switch viewModel.viewMode {
-                    case .week:
-                        viewModel.goToNextWeek()
-                    case .oneMonth, .fourMonths:
-                        viewModel.goToNextMonth()
-                    }
-                }) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(width: 32, height: 32)
-                        .background(
-                            Circle()
-                                .fill(Color.white.opacity(0.1))
-                        )
-                }
-                .buttonStyle(.plain)
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                navigationButton("chevron.left", help: previousHelp) { viewModel.page(by: -1) }
+                navigationButton("chevron.right", help: nextHelp) { viewModel.page(by: 1) }
             }
-            
-            // Centered picker overlay
+
+            Button(action: { viewModel.goToToday() }) {
+                Text("Today")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7)
+                            .fill(viewModel.isShowingToday ? Color.white.opacity(0.1) : Color.blue)
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("Go to today (T)")
+
+            // The period on screen; click to jump to any month
+            Button(action: { showMonthYearPicker = true }) {
+                HStack(spacing: 5) {
+                    Text(periodTitle)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                .padding(.leading, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Jump to a month and year")
+            .sheet(isPresented: $showMonthYearPicker) {
+                MonthYearPickerView(initialDate: viewModel.visibleInterval.start) { year, month in
+                    viewModel.jumpToMonth(year: year, month: month)
+                }
+            }
+
+            Spacer(minLength: 8)
+
             Picker("View", selection: $viewModel.viewMode) {
                 ForEach(CalendarViewMode.allCases, id: \.self) { mode in
                     Text(mode.rawValue).tag(mode)
@@ -345,61 +180,175 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 200)
-            .fixedSize()
-            
-            // Reset button positioned on the right
-            HStack {
-                Spacer()
+            .frame(width: 190)
+        }
+        .frame(height: 32)
+        .padding(.horizontal, 4)
+    }
 
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        viewModel.resetToToday()
+    private func navigationButton(_ systemName: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color.white.opacity(0.1)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    private var previousHelp: String {
+        viewModel.viewMode == .week ? "Previous week" : "Previous month"
+    }
+
+    private var nextHelp: String {
+        viewModel.viewMode == .week ? "Next week" : "Next month"
+    }
+
+    private var periodTitle: String {
+        let interval = viewModel.visibleInterval
+        switch viewModel.viewMode {
+        case .week:
+            let lastDay = calendar.date(byAdding: .day, value: -1, to: interval.end) ?? interval.end
+            return (interval.start..<lastDay).formatted(.interval.month(.abbreviated).day().year())
+        case .oneMonth:
+            return interval.start.formatted(.dateTime.month(.wide).year())
+        case .fourMonths:
+            let lastMonth = calendar.date(byAdding: .month, value: 3, to: interval.start) ?? interval.start
+            let style = Date.FormatStyle.dateTime.month(.abbreviated).year()
+            return "\(interval.start.formatted(style)) – \(lastMonth.formatted(style))"
+        }
+    }
+
+    // MARK: - Side panel
+
+    @ViewBuilder
+    private var sidePanel: some View {
+        switch viewModel.screen {
+        case .main:
+            EventListView(viewModel: viewModel)
+        case .settings:
+            SettingsView(launchAtLoginManager: launchAtLoginManager, viewModel: viewModel, settings: settings)
+        case .calendars:
+            CalendarSelectionView(viewModel: viewModel)
+        case .detail(let event):
+            EventDetailView(event: event, viewModel: viewModel)
+                .id(event.occurrenceID)
+        case .create(let date):
+            EventEditorView(viewModel: viewModel, mode: .create(date))
+        case .edit(let event):
+            EventEditorView(viewModel: viewModel, mode: .edit(event))
+                .id(event.occurrenceID)
+        }
+    }
+
+    /// Delete confirmation and error messages, drawn over the side panel.
+    /// (System alerts would take focus and close the transient popover.)
+    @ViewBuilder
+    private var dialogs: some View {
+        if let message = viewModel.errorMessage {
+            CustomAlertView(
+                title: "Something Went Wrong",
+                message: message,
+                buttons: [
+                    AlertButton(title: "OK", role: .cancel) { viewModel.errorMessage = nil }
+                ]
+            )
+        } else if let event = viewModel.pendingDelete {
+            if event.hasRecurrenceRules {
+                CustomAlertView(
+                    title: "Delete Repeating Event",
+                    message: "“\(event.displayTitle)” repeats. Delete only this occurrence, or this and all future ones?",
+                    buttons: [
+                        AlertButton(title: "Delete This Event Only", role: .destructive) {
+                            viewModel.confirmDelete(span: .thisEvent)
+                        },
+                        AlertButton(title: "Delete All Future Events", role: .destructive) {
+                            viewModel.confirmDelete(span: .futureEvents)
+                        },
+                        AlertButton(title: "Cancel", role: .cancel) { viewModel.pendingDelete = nil }
+                    ]
+                )
+            } else {
+                CustomAlertView(
+                    title: "Delete Event",
+                    message: "Delete “\(event.displayTitle)”? This cannot be undone.",
+                    buttons: [
+                        AlertButton(title: "Delete", role: .destructive) {
+                            viewModel.confirmDelete(span: .thisEvent)
+                        },
+                        AlertButton(title: "Cancel", role: .cancel) { viewModel.pendingDelete = nil }
+                    ]
+                )
+            }
+        }
+    }
+
+    // MARK: - Calendar access
+
+    private var accessPrompt: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "calendar")
+                .font(.system(size: 48))
+                .foregroundStyle(.secondary)
+
+            Text("Calendar Access Required")
+                .font(.headline)
+
+            Text("Cal View needs access to your calendars to show your events.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            Button("Grant Access") {
+                Task { await viewModel.requestAccess() }
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var accessDenied: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "calendar.badge.exclamationmark")
+                .font(.system(size: 48))
+                .foregroundStyle(.secondary)
+
+            Text("No Calendar Access")
+                .font(.headline)
+
+            Text("Cal View is not allowed to read your calendars. Turn on Full Access for Cal View in System Settings › Privacy & Security › Calendars.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+
+            HStack(spacing: 12) {
+                Button("Open System Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                        NSWorkspace.shared.open(url)
                     }
-                }) {
-                    Text("Today")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(viewModel.isShowingCurrentMonth ? Color.white.opacity(0.1) : Color.blue)
-                        )
                 }
-                .buttonStyle(.plain)
-                .padding(.trailing, 48)
+                .buttonStyle(.borderedProminent)
+
+                Button("Check Again") {
+                    viewModel.checkAuthorizationStatus()
+                }
+
+                Button("Quit") {
+                    NSApp.terminate(nil)
+                }
             }
         }
-        .frame(height: 44)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-    }
-    
-    private func monthDate(offsetBy offset: Int) -> Date {
-        let baseOffset = viewModel.monthOffset + offset
-        return calendar.date(byAdding: .month, value: baseOffset, to: currentDate) ?? currentDate
-    }
-    
-    private func deleteEvent(span: EKSpan) {
-        guard let event = eventToDelete else { return }
-        
-        do {
-            try viewModel.store.remove(event, span: span, commit: true)
-            viewModel.refreshEvents()
-            
-            // Close the detail view after deletion
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                showEventDetail = false
-                eventToDelete = nil
-            }
-        } catch {
-            print("Failed to delete event: \(error)")
-        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 #Preview {
-    ContentView(viewModel: CalendarViewModel())
-        .frame(width: 1020, height: 700)
+    ContentView(viewModel: CalendarViewModel(sampleData: true))
 }

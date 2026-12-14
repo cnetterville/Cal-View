@@ -1,67 +1,59 @@
-# Cal View - MenuBar Calendar
+# Cal View
 
-A menubar-only calendar app for macOS that displays 4 months with Calendar Events integration.
-
-## Setup Instructions
-
-### 1. Configure Info.plist
-
-Add the following key to your `Info.plist` file to request calendar access:
-
-**Key:** `NSCalendarsFullAccessUsageDescription`
-**Value:** "Cal View needs access to your calendar to display your events."
-
-Or add this to your `Info.plist` file:
-
-```xml
-<key>NSCalendarsFullAccessUsageDescription</key>
-<string>Cal View needs access to your calendar to display your events.</string>
-```
-
-### 2. Hide Dock Icon (Optional but Recommended for MenuBar-Only App)
-
-To make this a true menubar-only app without a Dock icon:
-
-**Key:** `LSUIElement`
-**Value:** `YES` (Boolean)
-
-Or add this to your `Info.plist`:
-
-```xml
-<key>LSUIElement</key>
-<true/>
-```
-
-### 3. Xcode Configuration
-
-In Xcode:
-1. Select your target
-2. Go to "Signing & Capabilities"
-3. Add the "App Sandbox" capability
-4. Under "App Sandbox", enable "Calendars" access
+A menu bar calendar for macOS. Click the icon for a month, four-month or week
+view of your calendars with the day's events beside it.
 
 ## Features
 
-- **MenuBar Integration**: Lives in your menubar, accessible anytime
-- **Launch at Login**: Option to automatically start the app when you log in
-- **4-Month View**: Shows current month plus next 3 months
-- **Calendar Events**: Integrates with macOS Calendar to show events
-- **Event Indicators**: Small dots under dates that have events
-- **Today Highlight**: Current date highlighted in green
-- **Dark Theme**: Matches the screenshot with a dark, modern design
+- **Menu bar icon** showing how many of today's events are left, or the date
+  (Settings › Menu Bar). Optionally the next event's title and start time
+  beside it. Right-click the icon for New Event, Refresh, Settings and Quit.
+- **Three views**: Month (cells list the day's event titles), 4 Months
+  (compact, colored dots) and Week (a column per day). The app remembers the
+  last one used.
+- **Side panel** with the selected day's events, what is coming up next and a
+  "next event" banner. Event details, the event editor, the calendar list and
+  Settings open in the same panel, so the popover keeps its size.
+- **Events**: create, edit and delete, including all-day and multi-day events,
+  repeat (daily to yearly), alerts, time zones, location, URL and notes.
+  Double-click a day to add an event on it. Read-only calendars (holidays,
+  subscriptions) cannot be edited and are not offered for new events.
+- **Join** button for Zoom, Teams, Google Meet, Webex and FaceTime links found
+  in an event's URL, location or notes.
+- **Search** across title, location and notes of the loaded months.
+- **Calendars**: show or hide each calendar, grouped by account.
+- **Launch at login**.
 
-## Usage
+## Keyboard
 
-1. Click the calendar icon in your menubar
-2. The app will request calendar access on first launch
-3. View your calendar and events in the dropdown window
-4. Click the gear icon (⚙️) to access Settings
-5. Enable "Launch at Login" to have Cal View start automatically when you log in
-6. Click outside to dismiss
+| Keys | Action |
+| --- | --- |
+| ← → ↑ ↓ | Move the selected day |
+| ⌘← ⌘→, Page Up/Down | Previous / next period |
+| T | Today |
+| N | New event on the selected day |
+| ⌘F or / | Search |
+| ⌘1 ⌘2 ⌘3 | Month / 4 months / week |
+| ⌘R | Refresh |
+| ⌘, | Settings |
+| ⌘S | Save the event being edited |
+| Esc | Back, or close the popover |
+| ⌘Q | Quit |
 
-## Architecture
+## Code layout
 
-- **CalendarViewModel**: Handles EventKit integration and event management
-- **ContentView**: Main container with 4-month grid layout
-- **MonthView**: Displays a single month with all days
-- **DayCell**: Individual day cell with event indicators
+- `AppDelegate` – status item, popover, right-click menu, keyboard handling
+- `CalendarViewModel` – EventKit access, navigation, the clock, saving and deleting
+- `ContentView` – popover layout: calendar column, side panel, dialogs
+- `MonthView`, `WeekView` – the calendar grids
+- `EventListView`, `EventDetailView`, `EventEditorView`, `CalendarSelectionView`,
+  `SettingsView` – side panel screens
+- `Theme` – shared colors, small views, EventKit and text helpers
+- `SampleData`, `SnapshotRunner` – made-up events for previews, and
+  `Cal View --snapshots <folder>` to render every screen to PNG files
+
+## Requirements
+
+Calendar access (Full Access) is requested on first launch. The app is
+sandboxed with the Calendars entitlement and runs as a menu bar app
+(`LSUIElement`).

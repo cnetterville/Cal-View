@@ -9,43 +9,38 @@ import Foundation
 import ServiceManagement
 import SwiftUI
 import Combine
+import os
 
 @MainActor
-class LaunchAtLoginManager: ObservableObject {
-    @Published var isEnabled: Bool = false
-    
+final class LaunchAtLoginManager: ObservableObject {
+    @Published private(set) var isEnabled = false
+    /// Registered, but the user still has to allow it in System Settings.
+    @Published private(set) var needsApproval = false
+
     private let service = SMAppService.mainApp
-    
+    private let log = Logger(subsystem: "com.netterville.Cal-View", category: "login-item")
+
     init() {
         updateStatus()
     }
-    
+
     func updateStatus() {
-        switch service.status {
-        case .enabled:
-            isEnabled = true
-        case .notRegistered, .notFound, .requiresApproval:
-            isEnabled = false
-        @unknown default:
-            isEnabled = false
-        }
+        let status = service.status
+        isEnabled = status == .enabled
+        needsApproval = status == .requiresApproval
     }
-    
-    func toggle() async {
+
+    func setEnabled(_ enabled: Bool) {
         do {
-            if isEnabled {
-                // Disable launch at login
-                try await service.unregister()
-                isEnabled = false
-            } else {
-                // Enable launch at login
+            if enabled {
                 try service.register()
-                isEnabled = true
+            } else {
+                try service.unregister()
             }
         } catch {
-            print("Failed to update launch at login setting: \(error.localizedDescription)")
-            // Revert the UI state on error
-            updateStatus()
+            log.error("Launch at login change failed: \(error.localizedDescription, privacy: .public)")
         }
+        // Show what the system actually did, whether or not it worked
+        updateStatus()
     }
 }
