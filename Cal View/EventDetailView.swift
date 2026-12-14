@@ -161,8 +161,8 @@ struct EventDetailView: View {
                     .foregroundStyle(.white)
                     .textSelection(.enabled)
 
-                // A location that is only a meeting link has nothing to map
-                if URL(string: location).map({ MeetingLink.isMeeting($0) }) != true {
+                // "Microsoft Teams Meeting" or a call link is not a place
+                if !isVirtual(location: location) {
                     Button("Open in Maps") { openInMaps(location: location) }
                         .buttonStyle(.plain)
                         .font(.system(size: 12, weight: .medium))
@@ -324,6 +324,16 @@ struct EventDetailView: View {
         }
 
         var text = rule.interval > 1 ? "Repeats every \(rule.interval) \(unit)s" : "Repeats every \(unit)"
+        if rule.frequency == .weekly, let days = rule.daysOfTheWeek, days.count > 1 {
+            let numbers = days.map(\.dayOfTheWeek.rawValue).sorted()
+            if numbers == [2, 3, 4, 5, 6], rule.interval == 1 {
+                text = "Repeats every weekday"
+            } else {
+                let symbols = calendar.shortWeekdaySymbols
+                text += " on " + numbers.compactMap { symbols.indices.contains($0 - 1) ? symbols[$0 - 1] : nil }
+                    .joined(separator: ", ")
+            }
+        }
         if let endDate = rule.recurrenceEnd?.endDate {
             text += " until \(endDate.formatted(date: .abbreviated, time: .omitted))"
         } else if let count = rule.recurrenceEnd?.occurrenceCount, count > 0 {
@@ -356,6 +366,12 @@ struct EventDetailView: View {
         case .pending: return "No reply yet"
         default: return "Unknown"
         }
+    }
+
+    private func isVirtual(location: String) -> Bool {
+        let text = location.lowercased()
+        return ["teams meeting", "microsoft teams", "zoom", "webex", "google meet", "facetime", "http://", "https://"]
+            .contains { text.contains($0) }
     }
 
     private func openInMaps(location: String) {
